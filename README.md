@@ -94,6 +94,10 @@ jobs:
         run: cat .onceover/catalog_diff/summary.md >> "$GITHUB_STEP_SUMMARY"
 ```
 
+For a pull request that changes one of two roles, the page shows this:
+
+![A job summary with a table of the changed catalogs and the diff of one role](docs/github-summary.png)
+
 ### GitLab CI
 
 This job adds `junit.xml` to the merge request and keeps all reports:
