@@ -17,7 +17,7 @@ class Onceover
       def to_s
         @size = 0
         @omitted = 0
-        sections = [header, *problems, table, *details].compact
+        sections = [header, *problems, added, table, *details].compact
         if @omitted.positive?
           sections << "#{@omitted} more are left out because the report is too long. " \
                       'See `summary.json` and `report.json`.'
@@ -46,6 +46,16 @@ class Onceover
           "**#{escape(failure['catalog'])}** #{escape(@results.describe(failure))}:\n\n#{fence(failure['message'])}"
         end
         blocks.any? ? ['### Problems', *limit(blocks)] : []
+      end
+
+      def added
+        names = @results.added
+        return if names.empty?
+
+        old = @results.to_h['old']['ref']
+        ['### New catalogs',
+         "`#{old}` doesn't have these classes, so there is nothing to compare:",
+         names.map { |name| "- #{escape(name)}" }.join("\n"),].join("\n\n")
       end
 
       def table

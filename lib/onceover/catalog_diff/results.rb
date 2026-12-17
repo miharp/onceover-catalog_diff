@@ -54,17 +54,20 @@ class Onceover
         compiled('old').intersect?(compiled('new'))
       end
 
+      # A class that the new version adds can't compile from the old one. That is no
+      # problem with either version, and there is nothing to compare it with.
+      # @return [Array<String>] the catalogs of such classes
+      def added
+        ((failed('old') & compiled('new')) - failed('new')).select do |name|
+          tested = Regexp.escape(name.split(' on ', 2).first)
+          message('old', name).match?(/Could not find class (::)?#{tested}( |$)/)
+        end
+      end
+
       # Catalog Diff skips a catalog that exists on one side only, so list those here.
       def failures
-        SIDES.flat_map do |side|
-          failed = failed(side).map do |name|
-            { 'catalog' => name, 'side' => side, 'message' => message(side, name) }
-          end
-          missing = (expected - compiled(side) - failed(side)).map do |name|
-            { 'catalog' => name, 'side' => side, 'message' => "not compiled, see #{log(side)}" }
-          end
-          failed + missing
-        end
+        new = added
+        all_failures.reject { |failure| failure['side'] == 'old' && new.include?(failure['catalog']) }
       end
 
       def describe(failure)
@@ -73,6 +76,10 @@ class Onceover
 
       def problems
         failures.map { |failure| "#{failure['catalog']} #{describe(failure)}:\n  #{failure['message']}" } + errors
+      end
+
+      def notes
+        added.map { |name| "#{name} is new: #{@refs['old']} doesn't have its class" }
       end
 
       # @return [Hash{String => Changes}] the compared catalogs
@@ -88,6 +95,7 @@ class Onceover
           'expected' => expected.size,
           'compared' => report.fetch('total_nodes', 0),
           'changed' => report['with_changes'],
+          'added' => added,
           'failures' => failures,
           'errors' => errors,
         }
@@ -109,6 +117,18 @@ class Onceover
       end
 
       private
+
+      def all_failures
+        SIDES.flat_map do |side|
+          failed = failed(side).map do |name|
+            { 'catalog' => name, 'side' => side, 'message' => message(side, name) }
+          end
+          missing = (expected - compiled(side) - failed(side)).map do |name|
+            { 'catalog' => name, 'side' => side, 'message' => "not compiled, see #{log(side)}" }
+          end
+          failed + missing
+        end
+      end
 
       def report
         file = path('report.json')

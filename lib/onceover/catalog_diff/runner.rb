@@ -40,7 +40,10 @@ class Onceover
         @results.clear
         compile_and_compare
         summary = @results.to_h
-        puts "Compared #{summary['compared']} of #{summary['expected']} catalogs, #{summary['changed'] || 0} changed",
+        counts = ["#{summary['changed'] || 0} changed"]
+        counts << "#{summary['added'].size} new" if summary['added'].any?
+        puts @results.notes,
+             "Compared #{summary['compared']} of #{summary['expected']} catalogs, #{counts.join(', ')}",
              "Reports: #{@results.path}"
         summary['complete'] ? 0 : 1
       rescue Error => e
