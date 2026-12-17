@@ -107,6 +107,10 @@ RSpec.describe 'onceover run catalog_diff' do
     File.join(@repo, '.onceover/catalog_diff', path)
   end
 
+  def summary
+    JSON.parse(File.read(saved('summary.json')))
+  end
+
   context 'with roles that compile from both versions' do
     before(:all) do
       @output, @status = catalog_diff('--from', 'production', '--to', 'change', '--classes', 'role::web,role::same')
@@ -114,6 +118,18 @@ RSpec.describe 'onceover run catalog_diff' do
 
     it 'exits 0' do
       expect(@status.exitstatus).to eq(0), @output
+    end
+
+    it 'summarizes a complete run' do
+      expect(summary).to eq(
+        'complete' => true,
+        'old' => { 'ref' => 'production', 'commit' => git('rev-parse', 'production').strip },
+        'new' => { 'ref' => 'change', 'commit' => git('rev-parse', 'change').strip },
+        'filters' => { 'classes' => 'role::web,role::same' },
+        'expected' => 2, 'compared' => 2, 'changed' => 2,
+        'failures' => [], 'errors' => []
+      )
+      expect(@output).to include('Compared 2 of 2 catalogs, 2 changed')
     end
 
     it 'reports the changed resources' do
@@ -166,8 +182,26 @@ RSpec.describe 'onceover run catalog_diff' do
       expect(@output).to match(/role::cycle on web01 does not compile from change:\n.*dependency cycle/)
     end
 
+    it 'summarizes the failures' do
+      expect(summary).to include('complete' => false, 'expected' => 5, 'compared' => 3, 'errors' => [])
+      expect(summary['failures']).to contain_exactly(
+        { 'catalog' => 'role::only_new on web01', 'side' => 'old', 'message' => /role::only_new/ },
+        { 'catalog' => 'role::only_old on web01', 'side' => 'new', 'message' => /broken on purpose/ },
+        { 'catalog' => 'role::cycle on web01', 'side' => 'new', 'message' => /dependency cycle/ },
+      )
+    end
+
     it 'still compares the other roles' do
       expect(@output).to include('Package[httpd]')
+    end
+  end
+
+  context 'when onceover stops before it has compiled everything' do
+    it 'reports the rest as not compiled, also if it is missing from both versions' do
+      catalog_diff('--from', 'change', '--to', 'change', env: { 'CI_SPEC_OPTIONS' => '--fail-fast --order defined' })
+      missing = summary['failures'].select { |failure| failure['message'].start_with?('not compiled') }
+      expect(summary).to include('complete' => false, 'expected' => 5)
+      expect(missing.map { |failure| failure['side'] }.uniq).to eq(%w[old new])
     end
   end
 
@@ -178,6 +212,7 @@ RSpec.describe 'onceover run catalog_diff' do
       output, status = catalog_diff('--from', 'production', '--classes', 'role::web', env: env)
       expect(status.exitstatus).to eq(1), output
       expect(output).to match(/onceover failed for production, see .*old\.log/)
+      expect(summary).to include('complete' => false, 'failures' => [], 'errors' => [/production/, /HEAD/])
     end
   end
 
@@ -192,6 +227,12 @@ RSpec.describe 'onceover run catalog_diff' do
       write('.onceover/catalog_diff/report.json', '{}')
       catalog_diff('--from', 'nope')
       expect(File.exist?(saved('report.json'))).to be(false)
+    end
+
+    it 'says why in the summary' do
+      catalog_diff('--from', 'nope')
+      expect(summary).to include('complete' => false, 'compared' => 0, 'changed' => nil)
+      expect(summary['errors']).to match([/nope is not a branch, tag or commit/])
     end
   end
 
