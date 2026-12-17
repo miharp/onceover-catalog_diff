@@ -27,7 +27,16 @@ class Onceover
         diff = @changes[name]&.to_diff.to_a.join("\n")
         content = failures.any? ? failure(failures) : ''
         content += "<system-out>#{text(diff)}</system-out>" unless diff.empty?
-        tag(name, content)
+        tag(failures.any? ? name : title(name), content)
+      end
+
+      # CI systems list only the names, so a changed catalog must stand out there.
+      # A failed one keeps its plain name, because they use it to recognize a failure they know.
+      def title(name)
+        count = @changes[name]&.count.to_i
+        return name if count.zero?
+
+        "#{name} (#{count} #{(count == 1) ? 'change' : 'changes'})"
       end
 
       # A test has at most one failure, also if neither version compiles.

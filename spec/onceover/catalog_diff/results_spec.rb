@@ -41,11 +41,28 @@ RSpec.describe Onceover::CatalogDiff::Results do
     REXML::Document.new(File.read(results.path('junit.xml'))).root
   end
 
+  def test_names
+    junit.get_elements('testcase').map { |test| test.attributes['name'] }
+  end
+
   it 'lists only changed catalogs in Markdown, those with the most changes first' do
     report('a on n' => ['file[1]'], 'b on n' => %w[file[1] file[2]], 'c on n' => [])
     results.write_reports
     expect(markdown.scan(/^\| (\w) on n/).flatten).to eq(%w[b a])
     expect(junit.attributes['tests']).to eq('3')
+  end
+
+  it 'counts the changes in the name of a JUnit test' do
+    report('a on n' => ['file[1]'], 'b on n' => %w[file[1] file[2]], 'c on n' => [])
+    results.write_reports
+    expect(test_names).to eq(['a on n (1 change)', 'b on n (2 changes)', 'c on n'])
+  end
+
+  it 'keeps the plain name of a JUnit test that fails' do
+    report('a on n' => ['file[1]'])
+    File.write(results.path('new', 'a on n.failed'), 'broken')
+    results.write_reports
+    expect(test_names).to eq(['a on n'])
   end
 
   it 'keeps Markdown within the limit of GitHub and says what is missing' do

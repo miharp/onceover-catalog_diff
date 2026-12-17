@@ -166,7 +166,8 @@ RSpec.describe 'onceover run catalog_diff' do
 
     it 'writes a JUnit report in which every test passes' do
       expect(%w[tests failures errors].map { |name| junit.attributes[name] }).to eq(%w[2 0 0])
-      expect(junit.elements["testcase[@name='role::web on web01']/system-out"].text).to include('Package[httpd]')
+      changed = junit.elements["testcase[starts-with(@name, 'role::web on web01 (')]"]
+      expect(changed.elements['system-out'].text).to include('Package[httpd]')
     end
 
     it 'writes no Sensitive value in plain text' do

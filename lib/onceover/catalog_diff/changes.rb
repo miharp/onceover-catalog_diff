@@ -11,7 +11,12 @@ class Onceover
       end
 
       def any?
-        (added + removed + changed).any?
+        count.positive?
+      end
+
+      # @return [Integer] the number of resources that differ
+      def count
+        (added + removed + changed).size
       end
 
       def added

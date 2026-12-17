@@ -71,7 +71,7 @@ class Onceover
       # The catalogs with the most changes first
       def changes
         @changes ||= @results.changes.select { |_name, change| change.any? }.sort_by do |name, change|
-          [-(change.changed + change.added + change.removed).size, name]
+          [-change.count, name]
         end
       end
 
