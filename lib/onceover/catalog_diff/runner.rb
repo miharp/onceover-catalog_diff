@@ -41,13 +41,13 @@ class Onceover
         compile_and_compare
         summary = @results.to_h
         puts "Compared #{summary['compared']} of #{summary['expected']} catalogs, #{summary['changed'] || 0} changed",
-             "Summary: #{@results.path('summary.json')}"
+             "Reports: #{@results.path}"
         summary['complete'] ? 0 : 1
       rescue Error => e
         @results.errors << e.message
         raise
       ensure
-        @results.write_summary
+        @results.write_reports
       end
 
       private

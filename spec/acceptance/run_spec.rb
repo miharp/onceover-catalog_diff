@@ -3,6 +3,7 @@
 require 'fileutils'
 require 'json'
 require 'open3'
+require 'rexml/document'
 require 'tmpdir'
 
 # Builds a control repo with two commits and runs the real command on it.
@@ -111,6 +112,10 @@ RSpec.describe 'onceover run catalog_diff' do
     JSON.parse(File.read(saved('summary.json')))
   end
 
+  def junit
+    REXML::Document.new(File.read(saved('junit.xml'))).root
+  end
+
   context 'with roles that compile from both versions' do
     before(:all) do
       @output, @status = catalog_diff('--from', 'production', '--to', 'change', '--classes', 'role::web,role::same')
@@ -153,6 +158,17 @@ RSpec.describe 'onceover run catalog_diff' do
       expect(File.read(saved('new/role::web on web01.json'))).to include('web01.example.com is web')
     end
 
+    it 'writes a Markdown report with each change' do
+      markdown = File.read(saved('summary.md'))
+      expect(markdown).to include('**2 of 2 compared catalogs changed.**', '| role::web on web01 | 3 | 1 | 1 |')
+      expect(markdown).to include("  Package[httpd]\n-   ensure: 1.0\n+   ensure: 2.0\n", "\n-old text\n+new text\n")
+    end
+
+    it 'writes a JUnit report in which every test passes' do
+      expect(%w[tests failures errors].map { |name| junit.attributes[name] }).to eq(%w[2 0 0])
+      expect(junit.elements["testcase[@name='role::web on web01']/system-out"].text).to include('Package[httpd]')
+    end
+
     it 'writes no Sensitive value in plain text' do
       files = Dir.glob(saved('**/*')).select { |file| File.file?(file) }
       leaks = files.select { |file| File.read(file).match?(/(old|new)-secret/) }
@@ -189,6 +205,18 @@ RSpec.describe 'onceover run catalog_diff' do
         { 'catalog' => 'role::only_old on web01', 'side' => 'new', 'message' => /broken on purpose/ },
         { 'catalog' => 'role::cycle on web01', 'side' => 'new', 'message' => /dependency cycle/ },
       )
+    end
+
+    it 'lists the failures in the Markdown report, without temporary paths' do
+      markdown = File.read(saved('summary.md'))
+      expect(markdown).to include('**This comparison is incomplete:** 3 of 5 catalogs were compared')
+      expect(markdown).to match(/\*\*role::only_old on web01\*\* does not compile from change:.*broken on purpose/m)
+      expect(markdown).to include('(file: site-modules/role/manifests/only_old.pp, line: 2')
+    end
+
+    it 'lists the failures in the JUnit report' do
+      expect(%w[tests failures errors].map { |name| junit.attributes[name] }).to eq(%w[5 3 0])
+      expect(junit.elements["testcase[@name='role::only_old on web01']/failure"].text).to include('broken on purpose')
     end
 
     it 'still compares the other roles' do
@@ -231,6 +259,8 @@ RSpec.describe 'onceover run catalog_diff' do
 
     it 'says why in the summary' do
       catalog_diff('--from', 'nope')
+      expect(junit.elements['testcase/error'].text).to include('nope is not a branch')
+      expect(File.read(saved('summary.md'))).to include('nope is not a branch')
       expect(summary).to include('complete' => false, 'compared' => 0, 'changed' => nil)
       expect(summary['errors']).to match([/nope is not a branch, tag or commit/])
     end

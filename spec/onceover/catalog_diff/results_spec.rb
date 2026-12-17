@@ -1,0 +1,73 @@
+# frozen_string_literal: true
+
+require 'json'
+require 'onceover/catalog_diff/results'
+require 'rexml/document'
+require 'tmpdir'
+
+RSpec.describe Onceover::CatalogDiff::Results do
+  around do |example|
+    Dir.mktmpdir do |dir|
+      @dir = dir
+      example.run
+    end
+  end
+
+  let(:results) { described_class.new(@dir, { 'old' => 'main', 'new' => 'HEAD' }, {}).tap(&:clear) }
+
+  def report(catalogs)
+    entries = catalogs.transform_values do |added|
+      { 'only_in_old' => [], 'only_in_new' => added, 'params_in_old' => {}, 'params_in_new' => {},
+        'content_differences' => {}, }
+    end
+    names = catalogs.keys.map { |name| "#{name}\n" }.join
+    %w[old new].each { |side| File.write(results.path(side, 'expected'), names) }
+    catalogs.each_key { |name| %w[old new].each { |side| File.write(results.path(side, "#{name}.json"), '{}') } }
+    File.write(results.path('report.json'),
+               JSON.generate(entries.merge('total_nodes' => catalogs.size, 'with_changes' => 1)))
+  end
+
+  def fail_with(message)
+    report('a on b' => [])
+    File.write(results.path('new', 'a on b.failed'), message)
+    results.write_reports
+  end
+
+  def markdown
+    File.read(results.path('summary.md'), encoding: 'UTF-8')
+  end
+
+  def junit
+    REXML::Document.new(File.read(results.path('junit.xml'))).root
+  end
+
+  it 'lists only changed catalogs in Markdown, those with the most changes first' do
+    report('a on n' => ['file[1]'], 'b on n' => %w[file[1] file[2]], 'c on n' => [])
+    results.write_reports
+    expect(markdown.scan(/^\| (\w) on n/).flatten).to eq(%w[b a])
+    expect(junit.attributes['tests']).to eq('3')
+  end
+
+  it 'keeps Markdown within the limit of GitHub and says what is missing' do
+    report((1..400).to_h { |n| ["a on #{n}", (1..150).map { |i| "file[/a/long/path/to/a/file/#{i}]" }] })
+    results.write_reports
+    expect(markdown.bytesize).to be < 1_000_000
+    expect(markdown).to match(/^\d+ more are left out because the report is too long/)
+  end
+
+  it 'shortens one long diff' do
+    report('a on n' => (1..500).map { |i| "file[#{i}]" })
+    results.write_reports
+    expect(markdown).to include('  300 more lines in report.json')
+  end
+
+  it 'does not let a message end its code block' do
+    fail_with("before\n```\n# after")
+    expect(markdown).to include("````\nbefore\n```\n# after\n````")
+  end
+
+  it 'writes valid XML for markup, colors and control characters' do
+    fail_with("\e[31m<b> & \"x\"\e[0m \u0000é")
+    expect(junit.elements['testcase/failure'].text).to include('<b> & "x" é')
+  end
+end
