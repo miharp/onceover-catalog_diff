@@ -1,0 +1,58 @@
+---
+name: Test
+
+on:
+  pull_request: {}
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  rubocop_and_matrix:
+    runs-on: ubuntu-24.04
+    outputs:
+      ruby: ${{ steps.ruby.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+      - name: Verify gem builds
+        run: gem build --strict --verbose *.gemspec
+      - name: Run RuboCop
+        run: bundle exec rake rubocop
+      - id: ruby
+        uses: voxpupuli/ruby-version@v2
+
+  test:
+    name: Ruby ${{ matrix.ruby }} with OpenVox ${{ matrix.openvox }}
+    runs-on: ubuntu-24.04
+    needs: rubocop_and_matrix
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ${{ fromJSON(needs.rubocop_and_matrix.outputs.ruby) }}
+        openvox: ['8.0', '9.0']
+    env:
+      OPENVOX_GEM_VERSION: ${{ matrix.openvox }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - name: Run the specs
+        run: bundle exec rake spec
+
+  tests:
+    name: Test suite
+    runs-on: ubuntu-24.04
+    needs:
+      - rubocop_and_matrix
+      - test
+    steps:
+      - run: echo Test suite completed

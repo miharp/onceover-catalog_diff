@@ -1,0 +1,168 @@
+# frozen_string_literal: true
+
+require 'fileutils'
+require 'json'
+require 'open3'
+require 'tmpdir'
+
+# Builds a control repo with two commits and runs the real command on it.
+RSpec.describe 'onceover run catalog_diff' do
+  before(:all) do
+    @repo = File.realpath(Dir.mktmpdir('control-repo-'))
+    write('Puppetfile', "forge 'https://forgeapi.puppet.com'\n")
+    write('environment.conf', "modulepath = site-modules:modules:$basemodulepath\n")
+    write('.gitattributes', "site-modules/role/manifests/web.pp export-ignore\n")
+    write('spec/onceover.yaml', <<~YAML)
+      classes:
+        - role::web
+        - role::same
+        - role::only_new
+        - role::only_old
+      nodes:
+        - web01
+      node_groups: {}
+      class_groups: {}
+      test_matrix:
+        - web01:
+            classes: 'all_classes'
+            tests: 'spec'
+    YAML
+    write('spec/factsets/web01.json', JSON.generate(
+                                        name: 'web01',
+                                        values: { kernel: 'Linux',
+                                                  os: { name: 'RedHat', family: 'RedHat',
+                                                        release: { major: '9', full: '9.6' }, }, },
+                                        trusted: { certname: 'web01.example.com', pp_role: 'web' },
+                                      ))
+    write('site-modules/role/manifests/same.pp', "class role::same {\n  notify { 'same': }\n}\n")
+    write('site-modules/role/manifests/web.pp', <<~PUPPET)
+      class role::web {
+        package { 'httpd': ensure => '1.0' }
+        file { '/etc/motd': source => 'puppet:///modules/role/motd' }
+        user { 'web': password => Sensitive('old-secret') }
+        notify { "${trusted['certname']} is ${trusted['extensions']['pp_role']}": }
+      }
+    PUPPET
+    write('site-modules/role/files/motd', "old text\n")
+    write('site-modules/role/manifests/only_old.pp', "class role::only_old {\n  notify { 'x': }\n}\n")
+    git('init', '-q', '-b', 'production')
+    commit('old')
+
+    git('switch', '-q', '-c', 'change')
+    edit('site-modules/role/manifests/web.pp') { |text| text.sub('1.0', '2.0').sub('old-secret', 'new-secret') }
+    write('site-modules/role/files/motd', "new text\n")
+    write('site-modules/role/manifests/only_new.pp', "class role::only_new {\n  notify { 'x': }\n}\n")
+    write('site-modules/role/manifests/only_old.pp', "class role::only_old {\n  fail('broken on purpose')\n}\n")
+    commit('new')
+    git('switch', '-q', 'production')
+    # Work in progress must not end up in either side.
+    write('site-modules/role/manifests/same.pp', 'not even Puppet code')
+    @status_before = git('status', '--porcelain')
+  end
+
+  after(:all) { FileUtils.rm_rf(@repo) }
+
+  def write(path, content)
+    file = File.join(@repo, path)
+    FileUtils.mkdir_p(File.dirname(file))
+    File.write(file, content)
+  end
+
+  def edit(path)
+    write(path, yield(File.read(File.join(@repo, path))))
+  end
+
+  def git(*)
+    env = { 'GIT_CONFIG_GLOBAL' => File::NULL, 'GIT_CONFIG_SYSTEM' => File::NULL }
+    output, status = Open3.capture2e(env, 'git', '-c', 'user.name=test', '-c', 'user.email=test@example.com', *,
+                                     chdir: @repo)
+    raise output unless status.success?
+
+    output
+  end
+
+  def commit(message)
+    git('add', '--all')
+    git('commit', '-q', '-m', message)
+  end
+
+  def catalog_diff(*)
+    Open3.capture2e('onceover', 'run', 'catalog_diff', *, chdir: @repo)
+  end
+
+  def saved(path)
+    File.join(@repo, '.onceover/catalog_diff', path)
+  end
+
+  context 'with roles that compile from both versions' do
+    before(:all) do
+      @output, @status = catalog_diff('--from', 'production', '--to', 'change', '--classes', 'role::web,role::same')
+    end
+
+    it 'exits 0' do
+      expect(@status.exitstatus).to eq(0), @output
+    end
+
+    it 'reports only the changed resources of the changed role' do
+      report = JSON.parse(File.read(saved('report.json')))
+      changed = report['role::web on web01']['differences_as_diff'].keys
+      expect(report).to include('total_nodes' => 2, 'with_changes' => 1)
+      expect(changed).to contain_exactly('package[httpd]', 'file[/etc/motd]', 'user[web]')
+    end
+
+    it 'shows the edit to a file served from a module' do
+      expect(@output).to include('-old text', '+new text')
+    end
+
+    it 'uses the trusted facts in the factset' do
+      expect(File.read(saved('new/role::web on web01.json'))).to include('web01.example.com is web')
+    end
+
+    it 'writes no Sensitive value in plain text' do
+      files = Dir.glob(saved('**/*')).select { |file| File.file?(file) }
+      leaks = files.select { |file| File.read(file).match?(/(old|new)-secret/) }
+      expect(files).not_to be_empty
+      expect(leaks).to be_empty
+      expect(@output).not_to match(/(old|new)-secret/)
+    end
+
+    it 'leaves the working copy and the index alone' do
+      expect(git('status', '--porcelain').lines.grep_v(/\.onceover/).join).to eq(@status_before)
+    end
+  end
+
+  context 'with roles that compile from one version only' do
+    before(:all) { @output, @status = catalog_diff('--from', 'production', '--to', 'change') }
+
+    it 'exits 1' do
+      expect(@status.exitstatus).to eq(1), @output
+    end
+
+    it 'names both roles, the version and the error' do
+      expect(@output).to match(/role::only_old on web01 does not compile from change:\n.*broken on purpose/)
+      expect(@output).to match(/role::only_new on web01 does not compile from production:\n.*role::only_new/)
+    end
+
+    it 'still compares the other roles' do
+      expect(@output).to include('Package[httpd]')
+    end
+  end
+
+  context 'with bad options' do
+    it 'needs --from' do
+      output, status = catalog_diff
+      expect([output, status.exitstatus]).to match([/--from is required/, 1])
+    end
+
+    it 'names a ref that does not exist' do
+      output, status = catalog_diff('--from', 'nope')
+      expect([output, status.exitstatus]).to match([/nope is not a branch, tag or commit/, 1])
+    end
+
+    it 'refuses options it would ignore' do
+      output, status = Open3.capture2e('onceover', '--puppetfile', 'x', 'run', 'catalog_diff', '--from', 'production',
+                                       chdir: @repo)
+      expect([output, status.exitstatus]).to match([/not supported by catalog_diff: --puppetfile/, 1])
+    end
+  end
+end

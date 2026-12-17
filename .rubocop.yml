@@ -1,0 +1,12 @@
+---
+inherit_gem:
+  voxpupuli-rubocop: rubocop.yml
+
+# The specs build one control repo, and run slow commands on it once, for several examples.
+RSpec/BeforeAfterAll:
+  Enabled: false
+RSpec/InstanceVariable:
+  Enabled: false
+RSpec/DescribeClass:
+  Exclude:
+    - spec/acceptance/**/*
