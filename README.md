@@ -4,6 +4,28 @@ An [onceover](https://github.com/voxpupuli/onceover) plugin that shows what a ch
 It compiles your onceover test matrix from two branches, tags or commits and compares the results with [Catalog Diff](https://github.com/voxpupuli/puppet-catalog_diff).
 You don't need an OpenVox server, OpenVoxDB or containers.
 
+This is part of the output for a branch that pins an older agent version and adds a file. The omitted lines are marked with `...`:
+
+```diff
+$ bundle exec onceover run catalog_diff --from production --to change
+...
+role::agent on agent01.example.com                           3.0408163265306123%
+...
+Only in new:
+        file[/etc/catalog-diff-test]
+...
+Differences as diff:
+        Package[openvox-agent]
+        package{"openvox-agent":
+-            ensure => "8.34.0-1.el9"
++            ensure => "8.33.0-1.el9"
+        }
+...
+8 out of 11 nodes changed.                                    2.513531559547319%
+...
+Compared 11 of 11 catalogs, 8 changed
+```
+
 ## Install
 
 You need a control repo that already works with `onceover run spec`. Add both gems to its `Gemfile`:
