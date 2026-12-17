@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'onceover/catalog_diff/results'
 require 'onceover/controlrepo'
 require 'open3'
 require 'shellwords'
@@ -29,26 +30,41 @@ class Onceover
         @module = find_module
         repo = Onceover::Controlrepo.new(opts.dup)
         @root = File.realpath(repo.root)
-        @output = File.expand_path(opts[:output] || File.join(@root, '.onceover/catalog_diff'))
-        @run_errors = []
         @refs = { 'old' => opts[:from], 'new' => opts[:to] || 'HEAD' }
+        output = File.expand_path(opts[:output] || File.join(@root, '.onceover/catalog_diff'))
+        @results = Results.new(output, @refs, filters)
       end
 
       # @return [Integer] the exit code
       def run
-        # An old report must never look like the result of this run.
-        FileUtils.rm_rf([*@refs.keys, 'report.json'].map { |name| File.join(@output, name) })
-        commits = @refs.transform_values { |ref| commit(ref) }
-        # One after the other, because both fetch modules into the same r10k cache.
-        commits.each { |side, sha| compile(side, sha) }
-
-        problems = find_problems
-        puts problems, '' if problems.any?
-        compare if names('old', 'json').intersect?(names('new', 'json'))
-        problems.empty? ? 0 : 1
+        @results.clear
+        compile_and_compare
+        summary = @results.to_h
+        puts "Compared #{summary['compared']} of #{summary['expected']} catalogs, #{summary['changed'] || 0} changed",
+             "Summary: #{@results.path('summary.json')}"
+        summary['complete'] ? 0 : 1
+      rescue Error => e
+        @results.errors << e.message
+        raise
+      ensure
+        @results.write_summary
       end
 
       private
+
+      def compile_and_compare
+        commits = @refs.transform_values { |ref| commit(ref) }
+        @results.commits = commits
+        # One after the other, because both fetch modules into the same r10k cache.
+        commits.each { |side, sha| compile(side, sha) }
+
+        puts @results.problems, '' if @results.problems.any?
+        compare if @results.comparable?
+      end
+
+      def filters
+        %i[classes nodes tags].filter_map { |name| [name.to_s, Array(@opts[name]).join(',')] if @opts[name] }.to_h
+      end
 
       def find_module
         path = @opts[:catalog_diff] || Gem.loaded_specs['puppet-catalog_diff']&.full_gem_path
@@ -66,23 +82,26 @@ class Onceover
 
       def compile(side, sha)
         warn "Compiling catalogs from #{@refs[side]} (#{sha[0, 7]})"
-        catalogs = File.join(@output, side)
-        FileUtils.mkdir_p(catalogs)
-
         Dir.mktmpdir('onceover-catalog_diff-') do |tmp|
           dir = File.join(tmp, 'control-repo')
           export(sha, dir, File.join(tmp, 'index'))
           FileUtils.rm_rf(File.join(dir, 'spec'))
           FileUtils.cp_r(File.join(@root, 'spec'), dir)
 
-          log, status = Open3.capture2e(compile_environment(catalogs), *compile_command, chdir: dir)
-          File.write(log_file(side), log)
-          raise Error, "onceover compiled nothing from #{@refs[side]}, see #{log_file(side)}" if Dir.empty?(catalogs)
-
-          # Not about one catalog, for example an error in a hook.
-          failed = !status.success? && names(side, 'failed').empty?
-          @run_errors << "onceover failed for #{@refs[side]}, see #{log_file(side)}" if failed
+          log, status = Open3.capture2e(compile_environment(side), *compile_command, chdir: dir)
+          File.write(@results.log(side), log)
+          check_run(side, status)
         end
+      end
+
+      def check_run(side, status)
+        if (@results.compiled(side) + @results.failed(side)).empty?
+          raise Error, "onceover compiled nothing from #{@refs[side]}, see #{@results.log(side)}"
+        end
+        return if status.success? || @results.failed(side).any?
+
+        # Not about one catalog, for example an error in a hook.
+        @results.errors << "onceover failed for #{@refs[side]}, see #{@results.log(side)}"
       end
 
       # Like git checkout into another directory, without touching the working copy or
@@ -97,52 +116,26 @@ class Onceover
         execute(env, *git, 'checkout-index', '--all', chdir: dir)
       end
 
-      def compile_environment(catalogs)
+      def compile_environment(side)
         {
-          'ONCEOVER_CATALOG_DIFF_DIR' => catalogs,
+          'ONCEOVER_CATALOG_DIFF_DIR' => @results.path(side),
           'CI_SPEC_OPTIONS' => "#{ENV.fetch('CI_SPEC_OPTIONS', nil)} --require #{Shellwords.escape(HOOK)}",
         }
       end
 
       def compile_command
         command = %w[onceover run spec]
-        %i[classes nodes tags].each { |name| command.push("--#{name}", Array(@opts[name]).join(',')) if @opts[name] }
+        filters.each { |name, value| command.push("--#{name}", value) }
         %i[strict_variables auto_vendored].each { |name| command.push("--#{name}") if @opts[name] }
         command
-      end
-
-      # Catalog Diff skips a catalog that exists on one side only, so report those here.
-      def find_problems
-        failed = @refs.flat_map do |side, ref|
-          names(side, 'failed').map do |name|
-            "#{name} does not compile from #{ref}:\n  #{File.read(File.join(@output, side, "#{name}.failed")).strip}"
-          end
-        end
-        seen = @refs.to_h { |side, _ref| [side, names(side, 'json') | names(side, 'failed')] }
-        missing = @refs.flat_map do |side, ref|
-          (seen.values.flatten.uniq - seen[side]).map do |name|
-            "#{name} was not compiled from #{ref}, see #{log_file(side)}"
-          end
-        end
-        failed + missing + @run_errors
-      end
-
-      def names(side, extension)
-        Dir.glob("*.#{extension}", base: File.join(@output, side)).map do |file|
-          file.delete_suffix(".#{extension}")
-        end.sort
-      end
-
-      def log_file(side)
-        File.join(@output, "#{side}.log")
       end
 
       def compare
         Dir.mktmpdir do |dir|
           env = { 'RUBYLIB' => [File.join(@module, 'lib'), ENV.fetch('RUBYLIB', nil)].compact.join(File::PATH_SEPARATOR) }
           puts execute(
-            env, 'puppet', 'catalog', 'diff', File.join(@output, 'old'), File.join(@output, 'new'),
-            '--show_resource_diff', '--content_diff', '--output_report', File.join(@output, 'report.json'),
+            env, 'puppet', 'catalog', 'diff', @results.path('old'), @results.path('new'),
+            '--show_resource_diff', '--content_diff', '--output_report', @results.path('report.json'),
             '--color', 'false', '--confdir', dir, '--vardir', dir
           )
         end

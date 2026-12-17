@@ -32,15 +32,47 @@ bundle exec onceover run catalog_diff --from production --to my_branch
 | `--output DIR` | Where to save the results. The default is `.onceover/catalog_diff` |
 | `--catalog_diff DIR` | Use a checkout of Catalog Diff instead of the one in the `Gemfile` |
 
-The report is printed and saved as `report.json`, next to the catalogs and a log of each onceover run.
+The report is printed. The output directory has:
+
+- `summary.json`: whether the run was complete, see [Use it in CI](#use-it-in-ci)
+- `report.json`: Catalog Diff's report of every difference
+- `old/` and `new/`: the catalogs
+- `old.log` and `new.log`: the output of each onceover run
 
 The command exits 1 if a catalog doesn't compile from either version, and says which one. It also exits 1 if onceover fails for another reason. Differences alone don't make it fail.
+
+## Use it in CI
+
+Read `summary.json` to find out what a run covered. It is written even if the command stops early.
+
+```json
+{
+  "complete": false,
+  "old": { "ref": "production", "commit": "9a53c87..." },
+  "new": { "ref": "my_branch", "commit": "d47b07c..." },
+  "filters": {},
+  "expected": 11,
+  "compared": 10,
+  "changed": 8,
+  "failures": [
+    { "catalog": "role::web on web01", "side": "new", "message": "Evaluation Error: ..." }
+  ],
+  "errors": []
+}
+```
+
+- `complete` is true if every expected catalog compiled without problems and was compared. It matches exit code 0.
+- `expected` counts the combinations of a class and a factset that onceover was going to compile. With `--classes`, `--nodes` or `--tags`, see `filters`, that is only part of your test matrix.
+- `changed` is null if nothing was compared.
+- `errors` lists problems that aren't about one catalog, such as a branch that doesn't exist.
 
 ## What it compares
 
 - Both versions are compiled with the `spec` directory of your working copy, so they get the same factsets, Hiera overrides and mocked functions.
 - Edits to files served with `source => 'puppet:///modules/...'` are shown. A catalog only has the URL of such a file, so the plugin adds the content.
 - Sensitive values are saved and shown only as hashes. The saved catalogs still contain everything else, so treat them like your Hiera data.
+
+> **Caution:** Deferred functions really run, on the machine that compiles the catalogs. One that reads a secret from Vault, for example, needs access from there. Its result is saved and shown in plain text unless the function returns a Sensitive value.
 
 ## Limits
 
