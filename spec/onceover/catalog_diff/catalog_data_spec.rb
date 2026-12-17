@@ -61,8 +61,13 @@ RSpec.describe Onceover::CatalogDiff::CatalogData do
     it 'lists the files of a directory' do
       write('modules/web/files/conf.d/b.conf', 'b')
       write('modules/web/files/conf.d/.a', 'a')
-      content = parameters('File', { source: 'puppet:///modules/web/conf.d' })['content']
+      content = parameters('File', { source: 'puppet:///modules/web/conf.d', recurse: true })['content']
       expect(content).to match(/\A\h{64}  \.a\n\h{64}  b\.conf\n\z/)
+    end
+
+    it 'ignores the files of a directory that is not copied recursively' do
+      write('modules/web/files/conf.d/a', 'a')
+      expect(parameters('File', { source: 'puppet:///modules/web/conf.d' })).not_to have_key('content')
     end
 
     it 'leaves other sources alone' do
