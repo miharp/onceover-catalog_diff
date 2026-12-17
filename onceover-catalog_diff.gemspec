@@ -17,6 +17,7 @@ Gem::Specification.new do |s|
 
   s.add_dependency 'onceover', '>= 6.0', '< 7'
   s.add_development_dependency 'rake', '~> 13.0'
+  s.add_development_dependency 'rexml', '~> 3.3'
   s.add_development_dependency 'rspec', '~> 3.13'
   s.add_development_dependency 'voxpupuli-rubocop', '~> 5.1'
 end

@@ -56,7 +56,9 @@ bundle exec onceover run catalog_diff --from production --to my_branch
 
 The report is printed. The output directory has:
 
-- `summary.json`: whether the run was complete, see [Use it in CI](#use-it-in-ci)
+- `summary.md`: the changes to each catalog, for reviewers
+- `junit.xml`: one test per catalog, for CI systems that show test results
+- `summary.json`: whether the run was complete, for scripts
 - `report.json`: Catalog Diff's report of every difference
 - `old/` and `new/`: the catalogs
 - `old.log` and `new.log`: the output of each onceover run
@@ -65,7 +67,63 @@ The command exits 1 if a catalog doesn't compile from either version, and says w
 
 ## Use it in CI
 
-Read `summary.json` to find out what a run covered. It is written even if the command stops early.
+The reports are written even if the command stops early, so publish them if it fails, too.
+
+> **Caution:** the reports show changed values, including the content of files. Anyone who can see the CI job can read them.
+
+### GitHub Actions
+
+This job shows `summary.md` on the page of the workflow run:
+
+```yaml
+on: pull_request
+
+jobs:
+  catalog_diff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the target branch is needed, too
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+      - run: bundle exec onceover run catalog_diff --from "origin/$GITHUB_BASE_REF"
+      - if: ${{ !cancelled() }}
+        run: cat .onceover/catalog_diff/summary.md >> "$GITHUB_STEP_SUMMARY"
+```
+
+### GitLab CI
+
+This job adds `junit.xml` to the merge request and keeps all reports:
+
+```yaml
+catalog_diff:
+  image: ruby:3.4
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: 0
+  before_script:
+    - bundle install
+  script:
+    - bundle exec onceover run catalog_diff --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+  artifacts:
+    when: always
+    paths:
+      - .onceover/catalog_diff/
+    reports:
+      junit: .onceover/catalog_diff/junit.xml
+```
+
+A test fails if its catalog doesn't compile. A catalog that only changed passes, and the number of changes is in the name of its test, such as `role::web on web01 (2 changes)`.
+
+The merge request lists only failed tests. To see the changes, open **Full report**, filter the tests by `change`, and select **View details**.
+
+### Check the result in a script
+
+`summary.json` says what a run covered:
 
 ```json
 {

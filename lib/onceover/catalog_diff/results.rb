@@ -2,12 +2,18 @@
 
 require 'fileutils'
 require 'json'
+require 'onceover/catalog_diff/changes'
+require 'onceover/catalog_diff/junit'
+require 'onceover/catalog_diff/markdown'
 
 class Onceover
   module CatalogDiff
     # The output directory: what was expected, what was compiled and what was compared.
     class Results
       SIDES = %w[old new].freeze
+      REPORTS = %w[summary.json summary.md junit.xml].freeze
+      # Where onceover deploys the control repo. It is a temporary directory, so only the rest of a path is useful.
+      DEPLOYED = %r{/[^\s:]*/control-repo/\.onceover/etc/puppetlabs/code/environments/production/}
 
       # Problems that aren't about one catalog
       attr_reader :errors
@@ -23,7 +29,7 @@ class Onceover
 
       # Old results must never look like the result of this run.
       def clear
-        FileUtils.rm_rf([*SIDES, 'old.log', 'new.log', 'report.json', 'summary.json'].map { |name| path(name) })
+        FileUtils.rm_rf([*SIDES, 'old.log', 'new.log', 'report.json', *REPORTS].map { |name| path(name) })
         SIDES.each { |side| FileUtils.mkdir_p(path(side)) }
       end
 
@@ -52,7 +58,7 @@ class Onceover
       def failures
         SIDES.flat_map do |side|
           failed = failed(side).map do |name|
-            { 'catalog' => name, 'side' => side, 'message' => File.read(path(side, "#{name}.failed")).strip }
+            { 'catalog' => name, 'side' => side, 'message' => message(side, name) }
           end
           missing = (expected - compiled(side) - failed(side)).map do |name|
             { 'catalog' => name, 'side' => side, 'message' => "not compiled, see #{log(side)}" }
@@ -61,14 +67,20 @@ class Onceover
         end
       end
 
+      def describe(failure)
+        "does not compile from #{@refs[failure['side']]}"
+      end
+
       def problems
-        failures.map do |failure|
-          "#{failure['catalog']} does not compile from #{@refs[failure['side']]}:\n  #{failure['message']}"
-        end + errors
+        failures.map { |failure| "#{failure['catalog']} #{describe(failure)}:\n  #{failure['message']}" } + errors
+      end
+
+      # @return [Hash{String => Changes}] the compared catalogs
+      def changes
+        report.select { |_name, entry| entry.is_a?(Hash) }.transform_values { |entry| Changes.new(entry) }
       end
 
       def to_h
-        report = File.exist?(path('report.json')) ? JSON.parse(File.read(path('report.json'))) : {}
         {
           'complete' => failures.empty? && errors.empty?,
           **SIDES.to_h { |side| [side, { 'ref' => @refs[side], 'commit' => @commits[side] }] },
@@ -81,11 +93,11 @@ class Onceover
         }
       end
 
-      def write_summary
+      def write_reports
         File.write(path('summary.json'), "#{JSON.pretty_generate(to_h)}\n")
+        File.write(path('summary.md'), Markdown.new(self).to_s)
+        File.write(path('junit.xml'), JUnit.new(self).to_s)
       end
-
-      private
 
       # What onceover was going to compile from either side. The list is written before
       # the first catalog, so it also has those that are missing from both.
@@ -94,6 +106,22 @@ class Onceover
           file = path(side, 'expected')
           (File.exist?(file) ? File.readlines(file, chomp: true) : []) + compiled(side) + failed(side)
         end.uniq
+      end
+
+      private
+
+      def report
+        file = path('report.json')
+        File.exist?(file) ? JSON.parse(read(file)) : {}
+      end
+
+      def message(side, name)
+        read(path(side, "#{name}.failed")).strip.gsub(DEPLOYED, '')
+      end
+
+      # The locale of a CI job is often not UTF-8.
+      def read(file)
+        File.read(file, encoding: 'UTF-8').scrub
       end
 
       def names(side, extension)
