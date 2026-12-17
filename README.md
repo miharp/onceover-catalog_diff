@@ -117,7 +117,9 @@ catalog_diff:
       junit: .onceover/catalog_diff/junit.xml
 ```
 
-A test fails if its catalog doesn't compile. A catalog that only changed passes, and the changes are in the output of the test.
+A test fails if its catalog doesn't compile. A catalog that only changed passes, and the number of changes is in the name of its test, such as `role::web on web01 (2 changes)`.
+
+The merge request lists only failed tests. To see the changes, open **Full report**, filter the tests by `change`, and select **View details**.
 
 ### Check the result in a script
 
