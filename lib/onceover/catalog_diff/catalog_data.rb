@@ -54,7 +54,11 @@ class Onceover
 
         # Puppet uses the first source that exists.
         file = Array(parameters['source']).filter_map { |source| module_file(source) }.first
-        parameters['content'] = content_of(file) if file
+        return unless file
+        # Without recurse, the agent creates the directory and none of its files.
+        return if File.directory?(file) && [nil, false, 'false'].include?(parameters['recurse'])
+
+        parameters['content'] = content_of(file)
       end
 
       def module_file(source)

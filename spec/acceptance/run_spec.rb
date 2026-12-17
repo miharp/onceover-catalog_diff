@@ -10,7 +10,14 @@ RSpec.describe 'onceover run catalog_diff' do
   before(:all) do
     @repo = File.realpath(Dir.mktmpdir('control-repo-'))
     write('Puppetfile', "forge 'https://forgeapi.puppet.com'\n")
-    write('environment.conf', "modulepath = site-modules:modules:$basemodulepath\n")
+    write('environment.conf', <<~CONF)
+      modulepath = site-modules:modules:$basemodulepath
+      manifest = manifests/site.pp
+    CONF
+    write('manifests/site.pp', <<~PUPPET)
+      node 'web01.example.com' { notify { 'old node block': } }
+      node default { notify { 'default node block': } }
+    PUPPET
     write('.gitattributes', "site-modules/role/manifests/web.pp export-ignore\n")
     write('spec/onceover.yaml', <<~YAML)
       classes:
@@ -18,6 +25,7 @@ RSpec.describe 'onceover run catalog_diff' do
         - role::same
         - role::only_new
         - role::only_old
+        - role::cycle
       nodes:
         - web01
       node_groups: {}
@@ -45,6 +53,7 @@ RSpec.describe 'onceover run catalog_diff' do
     PUPPET
     write('site-modules/role/files/motd', "old text\n")
     write('site-modules/role/manifests/only_old.pp', "class role::only_old {\n  notify { 'x': }\n}\n")
+    write('site-modules/role/manifests/cycle.pp', "class role::cycle {\n  notify { ['a', 'b']: }\n}\n")
     git('init', '-q', '-b', 'production')
     commit('old')
 
@@ -53,6 +62,10 @@ RSpec.describe 'onceover run catalog_diff' do
     write('site-modules/role/files/motd', "new text\n")
     write('site-modules/role/manifests/only_new.pp', "class role::only_new {\n  notify { 'x': }\n}\n")
     write('site-modules/role/manifests/only_old.pp', "class role::only_old {\n  fail('broken on purpose')\n}\n")
+    edit('site-modules/role/manifests/cycle.pp') do |text|
+      text.sub(/^}/, "  Notify['a'] -> Notify['b'] -> Notify['a'] }")
+    end
+    edit('manifests/site.pp') { |text| text.sub('old node', 'new node') }
     commit('new')
     git('switch', '-q', 'production')
     # Work in progress must not end up in either side.
@@ -86,8 +99,8 @@ RSpec.describe 'onceover run catalog_diff' do
     git('commit', '-q', '-m', message)
   end
 
-  def catalog_diff(*)
-    Open3.capture2e('onceover', 'run', 'catalog_diff', *, chdir: @repo)
+  def catalog_diff(*, env: {})
+    Open3.capture2e(env, 'onceover', 'run', 'catalog_diff', *, chdir: @repo)
   end
 
   def saved(path)
@@ -103,15 +116,21 @@ RSpec.describe 'onceover run catalog_diff' do
       expect(@status.exitstatus).to eq(0), @output
     end
 
-    it 'reports only the changed resources of the changed role' do
+    it 'reports the changed resources' do
       report = JSON.parse(File.read(saved('report.json')))
       changed = report['role::web on web01']['differences_as_diff'].keys
-      expect(report).to include('total_nodes' => 2, 'with_changes' => 1)
+      expect(report).to include('total_nodes' => 2, 'with_changes' => 2)
       expect(changed).to contain_exactly('package[httpd]', 'file[/etc/motd]', 'user[web]')
     end
 
     it 'shows the edit to a file served from a module' do
       expect(@output).to include('-old text', '+new text')
+    end
+
+    it 'uses the node block of site.pp from each version' do
+      report = JSON.parse(File.read(saved('report.json')))['role::same on web01']
+      expect(report['only_in_old']).to eq(['notify[old node block]'])
+      expect(report['only_in_new']).to eq(['notify[new node block]'])
     end
 
     it 'uses the trusted facts in the factset' do
@@ -143,8 +162,36 @@ RSpec.describe 'onceover run catalog_diff' do
       expect(@output).to match(/role::only_new on web01 does not compile from production:\n.*role::only_new/)
     end
 
+    it 'names a role that compiles but has a dependency cycle' do
+      expect(@output).to match(/role::cycle on web01 does not compile from change:\n.*dependency cycle/)
+    end
+
     it 'still compares the other roles' do
       expect(@output).to include('Package[httpd]')
+    end
+  end
+
+  context 'when onceover fails for another reason' do
+    it 'exits 1 and names the log' do
+      write('.onceover/hook.rb', "RSpec.configure { |config| config.after(:suite) { raise 'suite hook' } }")
+      env = { 'CI_SPEC_OPTIONS' => "--require #{@repo}/.onceover/hook.rb" }
+      output, status = catalog_diff('--from', 'production', '--classes', 'role::web', env: env)
+      expect(status.exitstatus).to eq(1), output
+      expect(output).to match(/onceover failed for production, see .*old\.log/)
+    end
+  end
+
+  context 'when nothing can be compared' do
+    it 'leaves no report from an earlier run' do
+      write('.onceover/catalog_diff/report.json', '{}')
+      _output, status = catalog_diff('--from', 'production', '--to', 'change', '--classes', 'role::only_old')
+      expect([status.exitstatus, File.exist?(saved('report.json'))]).to eq([1, false])
+    end
+
+    it 'leaves no report when a ref does not exist' do
+      write('.onceover/catalog_diff/report.json', '{}')
+      catalog_diff('--from', 'nope')
+      expect(File.exist?(saved('report.json'))).to be(false)
     end
   end
 

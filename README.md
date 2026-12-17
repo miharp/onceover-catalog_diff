@@ -34,7 +34,7 @@ bundle exec onceover run catalog_diff --from production --to my_branch
 
 The report is printed and saved as `report.json`, next to the catalogs and a log of each onceover run.
 
-The command exits 1 if a catalog doesn't compile from either version, and says which one. Differences alone don't make it fail.
+The command exits 1 if a catalog doesn't compile from either version, and says which one. It also exits 1 if onceover fails for another reason. Differences alone don't make it fail.
 
 ## What it compares
 
@@ -44,7 +44,9 @@ The command exits 1 if a catalog doesn't compile from either version, and says w
 
 ## Limits
 
-- Each catalog has one class from `onceover.yaml`. Node definitions in `site.pp` are not used.
+- Each catalog has one class from `onceover.yaml`, not everything that classifies a node. Code and node blocks in `site.pp` are included only if `environment.conf` sets `manifest`. Node blocks need the node's name, see [Trusted facts](#trusted-facts).
+- The report calls each combination of a class and a factset a node, so its number of nodes isn't the number of machines a change affects.
+- A file whose `source` doesn't exist in the module is not reported as an error.
 - Functions that query OpenVoxDB need a mock in `onceover.yaml`.
 - The onceover options for other file locations, such as `--puppetfile` or `--spec_dir`, are refused.
 - Git submodules are left empty.

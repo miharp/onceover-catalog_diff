@@ -30,11 +30,14 @@ class Onceover
         repo = Onceover::Controlrepo.new(opts.dup)
         @root = File.realpath(repo.root)
         @output = File.expand_path(opts[:output] || File.join(@root, '.onceover/catalog_diff'))
+        @run_errors = []
         @refs = { 'old' => opts[:from], 'new' => opts[:to] || 'HEAD' }
       end
 
       # @return [Integer] the exit code
       def run
+        # An old report must never look like the result of this run.
+        FileUtils.rm_rf([*@refs.keys, 'report.json'].map { |name| File.join(@output, name) })
         commits = @refs.transform_values { |ref| commit(ref) }
         # One after the other, because both fetch modules into the same r10k cache.
         commits.each { |side, sha| compile(side, sha) }
@@ -64,7 +67,6 @@ class Onceover
       def compile(side, sha)
         warn "Compiling catalogs from #{@refs[side]} (#{sha[0, 7]})"
         catalogs = File.join(@output, side)
-        FileUtils.rm_rf(catalogs)
         FileUtils.mkdir_p(catalogs)
 
         Dir.mktmpdir('onceover-catalog_diff-') do |tmp|
@@ -77,10 +79,9 @@ class Onceover
           File.write(log_file(side), log)
           raise Error, "onceover compiled nothing from #{@refs[side]}, see #{log_file(side)}" if Dir.empty?(catalogs)
 
-          # A failure that isn't about a catalog, for example in an after condition.
-          warn "onceover reported a problem with #{@refs[side]}, see #{log_file(side)}" if !status.success? && names(
-            side, 'failed'
-          ).empty?
+          # Not about one catalog, for example an error in a hook.
+          failed = !status.success? && names(side, 'failed').empty?
+          @run_errors << "onceover failed for #{@refs[side]}, see #{log_file(side)}" if failed
         end
       end
 
@@ -117,13 +118,13 @@ class Onceover
             "#{name} does not compile from #{ref}:\n  #{File.read(File.join(@output, side, "#{name}.failed")).strip}"
           end
         end
-        seen = @refs.to_h { |side, _ref| [side, names(side, 'json') + names(side, 'failed')] }
+        seen = @refs.to_h { |side, _ref| [side, names(side, 'json') | names(side, 'failed')] }
         missing = @refs.flat_map do |side, ref|
           (seen.values.flatten.uniq - seen[side]).map do |name|
             "#{name} was not compiled from #{ref}, see #{log_file(side)}"
           end
         end
-        failed + missing
+        failed + missing + @run_errors
       end
 
       def names(side, extension)
