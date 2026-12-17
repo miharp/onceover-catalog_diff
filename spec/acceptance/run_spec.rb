@@ -132,7 +132,7 @@ RSpec.describe 'onceover run catalog_diff' do
         'new' => { 'ref' => 'change', 'commit' => git('rev-parse', 'change').strip },
         'filters' => { 'classes' => 'role::web,role::same' },
         'expected' => 2, 'compared' => 2, 'changed' => 2,
-        'failures' => [], 'errors' => []
+        'added' => [], 'failures' => [], 'errors' => []
       )
       expect(@output).to include('Compared 2 of 2 catalogs, 2 changed')
     end
@@ -190,9 +190,14 @@ RSpec.describe 'onceover run catalog_diff' do
       expect(@status.exitstatus).to eq(1), @output
     end
 
-    it 'names both roles, the version and the error' do
+    it 'names the role, the version and the error' do
       expect(@output).to match(/role::only_old on web01 does not compile from change:\n.*broken on purpose/)
-      expect(@output).to match(/role::only_new on web01 does not compile from production:\n.*role::only_new/)
+    end
+
+    it 'does not treat a role that the new version adds as a failure' do
+      expect(@output).to include("role::only_new on web01 is new: production doesn't have its class")
+      expect(@output).not_to include('role::only_new on web01 does not compile')
+      expect(@output).to include('Compared 3 of 5 catalogs, 3 changed, 1 new')
     end
 
     it 'names a role that compiles but has a dependency cycle' do
@@ -200,9 +205,9 @@ RSpec.describe 'onceover run catalog_diff' do
     end
 
     it 'summarizes the failures' do
-      expect(summary).to include('complete' => false, 'expected' => 5, 'compared' => 3, 'errors' => [])
+      expect(summary).to include('complete' => false, 'expected' => 5, 'compared' => 3, 'errors' => [],
+                                 'added' => ['role::only_new on web01'])
       expect(summary['failures']).to contain_exactly(
-        { 'catalog' => 'role::only_new on web01', 'side' => 'old', 'message' => /role::only_new/ },
         { 'catalog' => 'role::only_old on web01', 'side' => 'new', 'message' => /broken on purpose/ },
         { 'catalog' => 'role::cycle on web01', 'side' => 'new', 'message' => /dependency cycle/ },
       )
@@ -213,15 +218,34 @@ RSpec.describe 'onceover run catalog_diff' do
       expect(markdown).to include('**This comparison is incomplete:** 3 of 5 catalogs were compared')
       expect(markdown).to match(/\*\*role::only_old on web01\*\* does not compile from change:.*broken on purpose/m)
       expect(markdown).to include('(file: site-modules/role/manifests/only_old.pp, line: 2')
+      expect(markdown).to include("### New catalogs\n\n`production` doesn't have these classes",
+                                  "\n- role::only_new on web01\n")
     end
 
     it 'lists the failures in the JUnit report' do
-      expect(%w[tests failures errors].map { |name| junit.attributes[name] }).to eq(%w[5 3 0])
+      expect(%w[tests failures errors].map { |name| junit.attributes[name] }).to eq(%w[5 2 0])
       expect(junit.elements["testcase[@name='role::only_old on web01']/failure"].text).to include('broken on purpose')
+      expect(junit.elements["testcase[@name='role::only_new on web01 (new)']/failure"]).to be_nil
     end
 
     it 'still compares the other roles' do
       expect(@output).to include('Package[httpd]')
+    end
+  end
+
+  context 'with a role that the new version adds' do
+    before(:all) do
+      classes = 'role::only_new,role::same'
+      @output, @status = catalog_diff('--from', 'production', '--to', 'change', '--classes', classes)
+    end
+
+    it 'exits 0' do
+      expect(@status.exitstatus).to eq(0), @output
+    end
+
+    it 'summarizes a complete run' do
+      expect(summary).to include('complete' => true, 'expected' => 2, 'compared' => 1, 'failures' => [],
+                                 'added' => ['role::only_new on web01'])
     end
   end
 

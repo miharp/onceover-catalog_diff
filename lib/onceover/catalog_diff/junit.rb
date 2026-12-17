@@ -7,6 +7,7 @@ class Onceover
       def initialize(results)
         @results = results
         @changes = results.changes
+        @added = results.added.zip(results.notes).to_h
       end
 
       def to_s
@@ -24,15 +25,17 @@ class Onceover
       private
 
       def test_case(name, failures)
-        diff = @changes[name]&.to_diff.to_a.join("\n")
+        output = @added[name] || @changes[name]&.to_diff.to_a.join("\n")
         content = failures.any? ? failure(failures) : ''
-        content += "<system-out>#{text(diff)}</system-out>" unless diff.empty?
+        content += "<system-out>#{text(output)}</system-out>" unless output.empty?
         tag(failures.any? ? name : title(name), content)
       end
 
       # CI systems list only the names, so a changed catalog must stand out there.
       # A failed one keeps its plain name, because they use it to recognize a failure they know.
       def title(name)
+        return "#{name} (new)" if @added.key?(name)
+
         count = @changes[name]&.count.to_i
         return name if count.zero?
 

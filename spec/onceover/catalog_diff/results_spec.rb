@@ -65,6 +65,29 @@ RSpec.describe Onceover::CatalogDiff::Results do
     expect(test_names).to eq(['a on n'])
   end
 
+  def missing_class(name)
+    "Evaluation Error: Could not find class ::#{name} for n (line: 1, column: 1) on node n"
+  end
+
+  it 'lists a catalog as added if only the old version lacks its class' do
+    File.write(results.path('old', 'role::a on n.failed'), missing_class('role::a'))
+    File.write(results.path('new', 'role::a on n.json'), '{}')
+    expect([results.added, results.failures]).to eq([['role::a on n'], []])
+  end
+
+  it 'keeps the failure if the old version lacks another class' do
+    File.write(results.path('old', 'role::a on n.failed'), missing_class('role::ab'))
+    File.write(results.path('new', 'role::a on n.json'), '{}')
+    expect([results.added, results.failures.size]).to eq([[], 1])
+  end
+
+  it 'keeps both failures if the new version does not compile either' do
+    File.write(results.path('old', 'role::a on n.failed'), missing_class('role::a'))
+    File.write(results.path('new', 'role::a on n.failed'), 'broken')
+    File.write(results.path('new', 'role::a on n.json'), '{}')
+    expect([results.added, results.failures.size]).to eq([[], 2])
+  end
+
   it 'keeps Markdown within the limit of GitHub and says what is missing' do
     report((1..400).to_h { |n| ["a on #{n}", (1..150).map { |i| "file[/a/long/path/to/a/file/#{i}]" }] })
     results.write_reports

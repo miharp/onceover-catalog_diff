@@ -65,6 +65,8 @@ The report is printed. The output directory has:
 
 The command exits 1 if a catalog doesn't compile from either version, and says which one. It also exits 1 if onceover fails for another reason. Differences alone don't make it fail.
 
+A class that your change adds can't compile from the old version. Its catalogs are reported as new and don't make the command fail.
+
 ## Use it in CI
 
 The reports are written even if the command stops early, so publish them if it fails, too.
@@ -121,7 +123,7 @@ catalog_diff:
       junit: .onceover/catalog_diff/junit.xml
 ```
 
-A test fails if its catalog doesn't compile. A catalog that only changed passes, and the number of changes is in the name of its test, such as `role::web on web01 (2 changes)`.
+A test fails if its catalog doesn't compile. A catalog that only changed passes, and the number of changes is in the name of its test, such as `role::web on web01 (2 changes)`. The test of a new class passes as `role::mail on web01 (new)`.
 
 The merge request lists only failed tests. To see the changes, open **Full report**, filter the tests by `change`, and select **View details**.
 
@@ -138,6 +140,7 @@ The merge request lists only failed tests. To see the changes, open **Full repor
   "expected": 11,
   "compared": 10,
   "changed": 8,
+  "added": [],
   "failures": [
     { "catalog": "role::web on web01", "side": "new", "message": "Evaluation Error: ..." }
   ],
@@ -145,9 +148,10 @@ The merge request lists only failed tests. To see the changes, open **Full repor
 }
 ```
 
-- `complete` is true if every expected catalog compiled without problems and was compared. It matches exit code 0.
+- `complete` is true if every expected catalog compiled without problems and was compared, or is new. It matches exit code 0.
 - `expected` counts the combinations of a class and a factset that onceover was going to compile. With `--classes`, `--nodes` or `--tags`, see `filters`, that is only part of your test matrix.
 - `changed` is null if nothing was compared.
+- `added` lists the catalogs of classes that only the new version has. They count as expected, but not as compared or as failures.
 - `errors` lists problems that aren't about one catalog, such as a branch that doesn't exist.
 
 ## What it compares
