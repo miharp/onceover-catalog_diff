@@ -138,7 +138,7 @@ RSpec.describe 'onceover run catalog_diff' do
         'complete' => true,
         'old' => { 'ref' => 'production', 'commit' => git('rev-parse', 'production').strip },
         'new' => { 'ref' => 'change', 'commit' => git('rev-parse', 'change').strip },
-        'filters' => { 'classes' => 'role::web,role::same' },
+        'filters' => { 'classes' => 'role::web,role::same' }, 'diff_options' => {},
         'expected' => 2, 'compared' => 2, 'changed' => 2,
         'added' => [], 'failures' => [], 'errors' => []
       )
@@ -188,6 +188,32 @@ RSpec.describe 'onceover run catalog_diff' do
 
     it 'leaves the working copy and the index alone' do
       expect(git('status', '--porcelain').lines.grep_v(/\.onceover/).join).to eq(@status_before)
+    end
+  end
+
+  context 'with options that take resources and parameters out of the comparison' do
+    before(:all) do
+      @output, @status = catalog_diff(
+        '--from', 'production', '--to', 'change', '--classes', 'role::web,role::same',
+        '--exclude_classes', '--exclude_defined_resources',
+        '--exclude_resource_types', 'package, notify', '--ignore_parameters', 'password,content'
+      )
+    end
+
+    it 'shows no change that is left' do
+      expect(@status.exitstatus).to eq(0), @output
+      expect(@output).to include('Compared 2 of 2 catalogs, 0 changed')
+      expect(@output).not_to include('Package[httpd]', '+new text')
+    end
+
+    it 'says what it left out' do
+      left_out = 'Left out of the comparison: classes; resources of types with :: in the name; ' \
+                 'resources of type Package, Notify; the parameters password, content'
+      expect([@output, File.read(saved('summary.md'))]).to all(include(left_out))
+      expect(summary['diff_options']).to eq(
+        'exclude_classes' => true, 'exclude_defined_resources' => true,
+        'exclude_resource_types' => 'Package,Notify', 'ignore_parameters' => 'password,content'
+      )
     end
   end
 
@@ -314,6 +340,11 @@ RSpec.describe 'onceover run catalog_diff' do
     it 'names a ref that does not exist' do
       output, status = catalog_diff('--from', 'nope')
       expect([output, status.exitstatus]).to match([/nope is not a branch, tag or commit/, 1])
+    end
+
+    it 'needs a name for an option that takes a list' do
+      output, status = catalog_diff('--from', 'production', '--ignore_parameters', ' , ')
+      expect([output, status.exitstatus]).to match([/--ignore_parameters needs at least one name/, 1])
     end
 
     it 'refuses options it would ignore' do
