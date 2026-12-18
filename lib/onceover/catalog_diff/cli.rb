@@ -25,6 +25,7 @@ class Onceover
                      'Directory for the catalogs, logs and JSON report. Defaults to .onceover/catalog_diff'
             required nil, :catalog_diff, 'Path to the puppet-catalog_diff module. Defaults to the one in the Gemfile'
             flag nil, :auto_vendored, 'Add the modules that come with the agent package, like onceover run spec'
+            flag nil, :fail_on_changes, 'Exit 2 if a catalog changed or is new'
             flag nil, :exclude_classes, 'Leave classes out of the comparison'
             flag nil, :exclude_defined_resources, 'Leave resources of types with :: in the name out of the comparison'
             required nil, :exclude_resource_types, 'Resource types to leave out of the comparison, separated by commas'

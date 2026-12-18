@@ -158,6 +158,55 @@ RSpec.describe Onceover::CatalogDiff::Results do
     expect(markdown).not_to include('Left out')
   end
 
+  describe 'the exit code' do
+    def exit_code(fail_on_changes:, changed:)
+      report('a on n' => changed ? ['file[1]'] : [])
+      report = JSON.parse(File.read(results.path('report.json'))).merge('with_changes' => changed ? 1 : 0)
+      File.write(results.path('report.json'), JSON.generate(report))
+      results.fail_on_changes = fail_on_changes
+      results.exit_code
+    end
+
+    it 'is 0 for changes that nobody asked to fail' do
+      expect(exit_code(fail_on_changes: nil, changed: true)).to eq(0)
+    end
+
+    it 'is 2 for changes with --fail_on_changes' do
+      expect(exit_code(fail_on_changes: true, changed: true)).to eq(2)
+    end
+
+    it 'is 0 without changes' do
+      expect(exit_code(fail_on_changes: true, changed: false)).to eq(0)
+    end
+
+    it 'is 2 for a new catalog with --fail_on_changes' do
+      File.write(results.path('old', 'role::a on n.failed'), missing_class('role::a'))
+      File.write(results.path('new', 'role::a on n.json'), '{}')
+      results.fail_on_changes = true
+      expect(results.exit_code).to eq(2)
+    end
+
+    it 'is 1 for a problem, also with changes' do
+      report('a on n' => ['file[1]'])
+      File.write(results.path('new', 'a on n.failed'), 'broken')
+      results.fail_on_changes = true
+      expect(results.exit_code).to eq(1)
+    end
+  end
+
+  it 'fails the JUnit tests of changed and new catalogs with --fail_on_changes' do
+    report('a on n' => ['file[1]'], 'c on n' => [])
+    File.write(results.path('old', 'role::b on n.failed'), missing_class('role::b'))
+    File.write(results.path('new', 'role::b on n.json'), '{}')
+    results.fail_on_changes = true
+    results.write_reports
+    messages = junit.get_elements('testcase').to_h do |test|
+      [test.attributes['name'], test.elements['failure']&.attributes&.[]('message')]
+    end
+    expect(messages).to eq('a on n' => '1 change', 'c on n' => nil, 'role::b on n' => 'new')
+    expect(junit.attributes['failures']).to eq('2')
+  end
+
   it 'keeps Markdown within the limit of GitHub and says what is missing' do
     report((1..400).to_h { |n| ["a on #{n}", (1..150).map { |i| "file[/a/long/path/to/a/file/#{i}]" }] })
     results.write_reports

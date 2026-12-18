@@ -17,6 +17,8 @@ class Onceover
 
       # Problems that aren't about one catalog
       attr_reader :errors
+      # Whether a changed or new catalog is to fail the run
+      attr_accessor :fail_on_changes
       attr_writer :commits, :diff_options
 
       def initialize(directory, refs, filters)
@@ -93,6 +95,15 @@ class Onceover
         failures.map do |failure|
           "#{failure['catalog']} #{describe(failure)}:\n  #{failure['message'].gsub("\n", "\n  ")}"
         end + errors
+      end
+
+      # A problem counts more than a difference, because a run with a problem may not
+      # have compared everything.
+      # @return [Integer] 1 for a problem, 2 for a changed or new catalog if that was asked for
+      def exit_code
+        return 1 unless failures.empty? && errors.empty?
+
+        (fail_on_changes && (report['with_changes'].to_i.positive? || added.any?)) ? 2 : 0
       end
 
       # A report that hides changes must say so.

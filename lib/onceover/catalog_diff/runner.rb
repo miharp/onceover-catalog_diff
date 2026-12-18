@@ -45,7 +45,7 @@ class Onceover
         puts @results.notes, Array(@results.left_out),
              "Compared #{summary['compared']} of #{summary['expected']} catalogs, #{counts.join(', ')}",
              "Reports: #{@results.path}"
-        summary['complete'] ? 0 : 1
+        @results.exit_code
       rescue Error => e
         @results.errors << e.message
         raise
@@ -63,6 +63,7 @@ class Onceover
 
         @module = find_module
         @results.diff_options = diff_options
+        @results.fail_on_changes = @opts[:fail_on_changes]
       end
 
       def compile_and_compare
