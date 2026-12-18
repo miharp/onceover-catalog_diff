@@ -67,6 +67,13 @@ The command exits 1 if a catalog doesn't compile from either version, and says w
 
 A class that your change adds can't compile from the old version. Its catalogs are reported as new and don't make the command fail.
 
+The command also exits 1 if a file in the new version has a `source` that isn't in any module. Such a catalog compiles and is compared, but the agent would fail on that file:
+
+```text
+role::web on web01 has a file source that is missing from my_branch:
+  File[/etc/app.conf]: puppet:///modules/profile/app.conf
+```
+
 ## Use it in CI
 
 The reports are written even if the command stops early, so publish them if it fails, too.
@@ -123,7 +130,7 @@ catalog_diff:
       junit: .onceover/catalog_diff/junit.xml
 ```
 
-A test fails if its catalog doesn't compile. A catalog that only changed passes, and the number of changes is in the name of its test, such as `role::web on web01 (2 changes)`. The test of a new class passes as `role::mail on web01 (new)`.
+A test fails if its catalog doesn't compile or has a file whose source is missing. A catalog that only changed passes, and the number of changes is in the name of its test, such as `role::web on web01 (2 changes)`. The test of a new class passes as `role::mail on web01 (new)`.
 
 The merge request lists only failed tests. To see the changes, open **Full report**, filter the tests by `change`, and select **View details**.
 
@@ -148,9 +155,10 @@ The merge request lists only failed tests. To see the changes, open **Full repor
 }
 ```
 
-- `complete` is true if every expected catalog compiled without problems and was compared, or is new. It matches exit code 0.
+- `complete` is true if every expected catalog compiled without problems and was compared, or is new, and no file source is missing. It matches exit code 0.
 - `expected` counts the combinations of a class and a factset that onceover was going to compile. With `--classes`, `--nodes` or `--tags`, see `filters`, that is only part of your test matrix.
 - `changed` is null if nothing was compared.
+- `failures` also lists a catalog of the new version that has a file whose source is missing. Its `message` names the file and its sources.
 - `added` lists the catalogs of classes that only the new version has. They count as expected, but not as compared or as failures.
 - `errors` lists problems that aren't about one catalog, such as a branch that doesn't exist.
 
@@ -158,6 +166,7 @@ The merge request lists only failed tests. To see the changes, open **Full repor
 
 - Both versions are compiled with the `spec` directory of your working copy, so they get the same factsets, Hiera overrides and mocked functions.
 - Edits to files served with `source => 'puppet:///modules/...'` are shown. A catalog only has the URL of such a file, so the plugin adds the content.
+- A file's sources are checked only if all of them are `puppet:///modules/...` URLs. Other sources are not, such as an HTTP URL, a path on the node, or a URL that names a server, as in `puppet://files.example.com/modules/...`.
 - Sensitive values are saved and shown only as hashes. The saved catalogs still contain everything else, so treat them like your Hiera data.
 
 > **Caution:** Deferred functions really run, on the machine that compiles the catalogs. One that reads a secret from Vault, for example, needs access from there. Its result is saved and shown in plain text unless the function returns a Sensitive value.
@@ -166,7 +175,6 @@ The merge request lists only failed tests. To see the changes, open **Full repor
 
 - Each catalog has one class from `onceover.yaml`, not everything that classifies a node. Code and node blocks in `site.pp` are included only if `environment.conf` sets `manifest`. Node blocks need the node's name, see [Trusted facts](#trusted-facts).
 - The report calls each combination of a class and a factset a node, so its number of nodes isn't the number of machines a change affects.
-- A file whose `source` doesn't exist in the module is not reported as an error.
 - Functions that query OpenVoxDB need a mock in `onceover.yaml`.
 - The onceover options for other file locations, such as `--puppetfile` or `--spec_dir`, are refused.
 - Git submodules are left empty.

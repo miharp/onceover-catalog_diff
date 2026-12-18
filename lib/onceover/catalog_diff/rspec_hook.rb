@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 # Loaded into the rspec process of `onceover run spec` with --require. Saves the
-# catalog of every class and node as JSON, and the error if its test fails.
+# catalog of every class and node as JSON, the error if its test fails, and the
+# files whose source doesn't exist.
 
 require 'json'
 require_relative 'catalog_data'
@@ -31,7 +32,9 @@ class Onceover
       # A catalog can also compile and still fail the test, for example with a dependency cycle.
       File.write("#{path}.failed", example.exception.message) if example.exception
       module_path = RSpec.configuration.module_path.split(File::PATH_SEPARATOR)
-      File.write("#{path}.json", JSON.generate(CatalogData.new(group.catalogue, module_path).to_h))
+      data = CatalogData.new(group.catalogue, module_path)
+      File.write("#{path}.json", JSON.generate(data.to_h))
+      File.write("#{path}.missing", data.missing.map { |file| "#{file}\n" }.join) if data.missing.any?
     rescue StandardError => e
       File.write("#{path}.failed", e.message) unless File.exist?("#{path}.failed")
     end
