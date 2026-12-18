@@ -110,8 +110,8 @@ RSpec.describe 'onceover run catalog_diff' do
     git('commit', '-q', '-m', message)
   end
 
-  def catalog_diff(*, env: {})
-    Open3.capture2e(env, 'onceover', 'run', 'catalog_diff', *, chdir: @repo)
+  def catalog_diff(*, env: {}, chdir: @repo)
+    Open3.capture2e(env, 'onceover', 'run', 'catalog_diff', *, chdir: chdir)
   end
 
   def saved(path)
@@ -316,6 +316,18 @@ RSpec.describe 'onceover run catalog_diff' do
       expect(File.read(saved('summary.md'))).to include(
         "From `production` (#{commits[0]}) to `merged` (#{commits[1]}, which merges #{commits[2]})", '<details open>'
       )
+    end
+
+    # git hides the parents of the last commit that a shallow checkout has.
+    it 'names it in a shallow checkout, too' do
+      Dir.mktmpdir do |dir|
+        git('clone', '-q', '--depth', '1', '--branch', 'merged', "file://#{@repo}", dir)
+        git('-C', dir, 'fetch', '-q', '--depth', '1', 'origin', 'production:production')
+        output, status = catalog_diff('--from', 'production', '--classes', 'role::same', chdir: dir)
+        expect(status.exitstatus).to eq(0), output
+        merged = git('rev-parse', '--short=7', 'change').strip
+        expect(File.read(File.join(dir, '.onceover/catalog_diff/summary.md'))).to include(", which merges #{merged})")
+      end
     end
   end
 

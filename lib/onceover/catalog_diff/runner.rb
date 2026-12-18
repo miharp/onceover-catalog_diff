@@ -113,7 +113,9 @@ class Onceover
       # itself. Nobody knows that commit, but people do know the one it merges.
       # @return [String, nil] the commit that this one merges into its first parent
       def merged(sha)
-        parents = execute('git', '-C', @root, 'rev-list', '--parents', '-n', '1', sha).split.drop(1)
+        # From the commit itself: in a shallow checkout, git rev-list hides the parents of the last commit it has.
+        headers = execute('git', '-C', @root, 'cat-file', '-p', sha).split("\n\n", 2).first
+        parents = headers.scan(/^parent (\h+)$/).flatten
         parents.last if parents.size == 2
       end
 
