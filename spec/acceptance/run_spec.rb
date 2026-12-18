@@ -195,12 +195,12 @@ RSpec.describe 'onceover run catalog_diff' do
     before(:all) do
       @output, @status = catalog_diff(
         '--from', 'production', '--to', 'change', '--classes', 'role::web,role::same',
-        '--exclude_classes', '--exclude_defined_resources',
+        '--fail_on_changes', '--exclude_classes', '--exclude_defined_resources',
         '--exclude_resource_types', 'package, notify', '--ignore_parameters', 'password,content'
       )
     end
 
-    it 'shows no change that is left' do
+    it 'shows no change that is left, so --fail_on_changes has nothing to fail on' do
       expect(@status.exitstatus).to eq(0), @output
       expect(@output).to include('Compared 2 of 2 catalogs, 0 changed')
       expect(@output).not_to include('Package[httpd]', '+new text')
@@ -286,6 +286,24 @@ RSpec.describe 'onceover run catalog_diff' do
     it 'summarizes a complete run' do
       expect(summary).to include('complete' => true, 'expected' => 2, 'compared' => 1, 'failures' => [],
                                  'added' => ['role::only_new on web01'])
+    end
+  end
+
+  context 'with --fail_on_changes' do
+    before(:all) do
+      @output, @status = catalog_diff('--from', 'production', '--to', 'change',
+                                      '--classes', 'role::only_new,role::same', '--fail_on_changes')
+    end
+
+    it 'exits 2 for a complete run with a changed and a new catalog' do
+      expect(@status.exitstatus).to eq(2), @output
+      expect(summary).to include('complete' => true, 'changed' => 1, 'added' => ['role::only_new on web01'])
+    end
+
+    it 'fails their tests in the JUnit report' do
+      expect(%w[tests failures errors].map { |name| junit.attributes[name] }).to eq(%w[2 2 0])
+      expect(junit.elements["testcase[@name='role::same on web01']/failure"].attributes['message']).to eq('2 changes')
+      expect(junit.elements["testcase[@name='role::only_new on web01']/failure"].attributes['message']).to eq('new')
     end
   end
 

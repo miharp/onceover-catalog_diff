@@ -51,6 +51,7 @@ bundle exec onceover run catalog_diff --from production --to my_branch
 | `--classes`, `--nodes`, `--tags` | Compile only part of the test matrix, like `onceover run spec` |
 | `--auto_vendored` | Add the modules that come with the agent package, such as `cron_core`, if your `Puppetfile` doesn't list them |
 | `--strict_variables` | Compile with `strict_variables` |
+| `--fail_on_changes` | Exit 2 if a catalog changed or is new |
 | `--exclude_classes` | Leave classes out of the comparison |
 | `--exclude_defined_resources` | Leave out resources of types with `::` in the name, such as `Nginx::Resource::Server` |
 | `--exclude_resource_types TYPES` | Leave out resources of these types, separated by commas |
@@ -85,6 +86,8 @@ The command also exits 1 if a file in the new version has a `source` that isn't 
 role::web on web01 has a file source that is missing from my_branch:
   File[/etc/app.conf]: puppet:///modules/profile/app.conf
 ```
+
+With `--fail_on_changes`, the command exits 2 if a catalog changed or is new and there is no problem. Use it for a change that should leave every catalog as it is, such as a refactoring. A difference that an exclude or ignore option leaves out doesn't count.
 
 ## Use it in CI
 
@@ -142,7 +145,7 @@ catalog_diff:
       junit: .onceover/catalog_diff/junit.xml
 ```
 
-A test fails if its catalog doesn't compile or has a file whose source is missing. A catalog that only changed passes, and the number of changes is in the name of its test, such as `role::web on web01 (2 changes)`. The test of a new class passes as `role::mail on web01 (new)`.
+A test fails if its catalog doesn't compile or has a file whose source is missing. A catalog that only changed passes, and the number of changes is in the name of its test, such as `role::web on web01 (2 changes)`. The test of a new class passes as `role::mail on web01 (new)`. With `--fail_on_changes`, the tests of changed and new catalogs fail instead, so the merge request lists them.
 
 The merge request lists only failed tests. To see the changes, open **Full report**, filter the tests by `change`, and select **View details**.
 
@@ -168,7 +171,7 @@ The merge request lists only failed tests. To see the changes, open **Full repor
 }
 ```
 
-- `complete` is true if every expected catalog compiled without problems and was compared, or is new, and no file source is missing. It matches exit code 0.
+- `complete` is true if every expected catalog compiled without problems and was compared, or is new, and no file source is missing. Without `--fail_on_changes`, it matches exit code 0.
 - `expected` counts the combinations of a class and a factset that onceover was going to compile. With `--classes`, `--nodes` or `--tags`, see `filters`, that is only part of your test matrix.
 - `diff_options` has the options of the run that leave something out of the comparison. It is empty if the report shows every change.
 - `changed` is null if nothing was compared.
