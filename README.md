@@ -118,6 +118,8 @@ jobs:
         run: cat .onceover/catalog_diff/summary.md >> "$GITHUB_STEP_SUMMARY"
 ```
 
+For a pull request, GitHub checks out a merge commit that it made itself, so the summary also names the commit of the pull request that it merges. The diffs are shown without a click if they are short.
+
 For a pull request that changes one of two roles, the page shows this:
 
 ![A job summary with a table of the changed catalogs and the diff of one role](docs/github-summary.png)

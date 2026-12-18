@@ -9,6 +9,8 @@ class Onceover
       # GitHub rejects a job summary of more than 1 MiB, and shows nothing of it.
       MAX_BYTES = 500_000
       MAX_LINES = 200
+      # With no more lines than this in all diffs together, they are shown without a click.
+      OPEN_LINES = 100
 
       def initialize(results)
         @results = results
@@ -30,7 +32,9 @@ class Onceover
       def header
         summary = @results.to_h
         old, new = %w[old new].map do |side|
-          "`#{summary[side]['ref']}` (#{summary[side]['commit'].to_s[0, 7]})".sub(' ()', '')
+          commit = summary[side]['commit'].to_s[0, 7]
+          commit += ", which merges #{@results.merged[0, 7]}" if side == 'new' && @results.merged
+          "`#{summary[side]['ref']}` (#{commit})".sub(' ()', '')
         end
         status = "**#{summary['changed'] || 0} of #{summary['compared']} compared catalogs changed.**"
         unless @results.every_catalog_compiled?
@@ -71,12 +75,16 @@ class Onceover
       end
 
       def details
-        limit(changes.map do |name, change|
+        diffs = changes.map do |name, change|
           lines = change.to_diff
           if lines.size > MAX_LINES
             lines = lines.first(MAX_LINES) << "  #{lines.size - MAX_LINES} more lines in report.json"
           end
-          "<details><summary>#{escape(name)}</summary>\n\n#{fence(lines.join("\n"), 'diff')}\n\n</details>"
+          [name, lines]
+        end
+        open = (diffs.sum { |_name, lines| lines.size } <= OPEN_LINES) ? ' open' : ''
+        limit(diffs.map do |name, lines|
+          "<details#{open}><summary>#{escape(name)}</summary>\n\n#{fence(lines.join("\n"), 'diff')}\n\n</details>"
         end)
       end
 
