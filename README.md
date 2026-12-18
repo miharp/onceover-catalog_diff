@@ -220,6 +220,7 @@ The output directory has:
 ## Limits
 
 - Each catalog has one class from `onceover.yaml`, not everything that classifies a node. Code and node blocks in `site.pp` are included only if `environment.conf` sets `manifest`. Node blocks need the node's name, see [Trusted facts](#trusted-facts).
+- An external node classifier (ENC) isn't called. `onceover.yaml` takes its place for the classes. The class parameters and top-scope variables that yours sets are missing from the catalogs unless your onceover tests set them, too: parameters in Hiera data that only `spec/hiera.yaml` reads, variables in a file in `spec/pre_conditions`.
 - The report calls each combination of a class and a factset a node, so its number of nodes isn't the number of machines a change affects.
 - Functions that query OpenVoxDB need a mock in `onceover.yaml`.
 - The onceover options for other file locations, such as `--puppetfile` or `--spec_dir`, are refused.
