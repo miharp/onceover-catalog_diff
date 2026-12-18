@@ -133,7 +133,9 @@ RSpec.describe Onceover::CatalogDiff::Results do
     let(:results) do
       options = { 'exclude_classes' => true, 'exclude_defined_resources' => true,
                   'exclude_resource_types' => 'Notify,Concat::Fragment', 'ignore_parameters' => 'alias', }
-      described_class.new(@dir, { 'old' => 'main', 'new' => 'HEAD' }, {}, options).tap(&:clear)
+      described_class.new(@dir, { 'old' => 'main', 'new' => 'HEAD' }, {}).tap(&:clear).tap do |results|
+        results.diff_options = options
+      end
     end
 
     it 'says what was left out' do

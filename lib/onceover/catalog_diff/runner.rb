@@ -23,24 +23,21 @@ class Onceover
       DIFF_FLAGS = %i[exclude_classes exclude_defined_resources].freeze
       DIFF_LISTS = %i[exclude_resource_types ignore_parameters].freeze
 
+      # Only finds the output directory. The options are checked in #run, so that a
+      # mistake in them also replaces the reports of an earlier run.
       def initialize(opts)
-        raise Error, '--from is required' unless opts[:from]
-
-        unsupported = UNSUPPORTED.select { |name| opts[name] }
-        raise Error, "not supported by catalog_diff: --#{unsupported.join(', --')}" if unsupported.any?
-
         @opts = opts
-        @module = find_module
         repo = Onceover::Controlrepo.new(opts.dup)
         @root = File.realpath(repo.root)
         @refs = { 'old' => opts[:from], 'new' => opts[:to] || 'HEAD' }
         output = File.expand_path(opts[:output] || File.join(@root, '.onceover/catalog_diff'))
-        @results = Results.new(output, @refs, filters, diff_options)
+        @results = Results.new(output, @refs, filters)
       end
 
       # @return [Integer] the exit code
       def run
         @results.clear
+        check_options
         compile_and_compare
         summary = @results.to_h
         counts = ["#{summary['changed'] || 0} changed"]
@@ -57,6 +54,16 @@ class Onceover
       end
 
       private
+
+      def check_options
+        raise Error, '--from is required' unless @opts[:from]
+
+        unsupported = UNSUPPORTED.select { |name| @opts[name] }
+        raise Error, "not supported by catalog_diff: --#{unsupported.join(', --')}" if unsupported.any?
+
+        @module = find_module
+        @results.diff_options = diff_options
+      end
 
       def compile_and_compare
         commits = @refs.transform_values { |ref| commit(ref) }

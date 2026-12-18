@@ -347,6 +347,17 @@ RSpec.describe 'onceover run catalog_diff' do
       expect([output, status.exitstatus]).to match([/--ignore_parameters needs at least one name/, 1])
     end
 
+    it 'replaces the reports of an earlier run' do
+      [[], %w[--from production --catalog_diff /nonexistent], ['--from', 'production', '--ignore_parameters', ' , ']]
+        .each do |arguments|
+        write('.onceover/catalog_diff/report.json', '{}')
+        write('.onceover/catalog_diff/summary.json', '{"complete": true}')
+        catalog_diff(*arguments)
+        expect(File.exist?(saved('report.json'))).to be(false), arguments.join(' ')
+        expect(summary).to include('complete' => false, 'errors' => [String]), arguments.join(' ')
+      end
+    end
+
     it 'refuses options it would ignore' do
       output, status = Open3.capture2e('onceover', '--puppetfile', 'x', 'run', 'catalog_diff', '--from', 'production',
                                        chdir: @repo)

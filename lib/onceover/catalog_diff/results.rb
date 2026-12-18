@@ -17,13 +17,13 @@ class Onceover
 
       # Problems that aren't about one catalog
       attr_reader :errors
-      attr_writer :commits
+      attr_writer :commits, :diff_options
 
-      def initialize(directory, refs, filters, diff_options = {})
+      def initialize(directory, refs, filters)
         @directory = directory
         @refs = refs
         @filters = filters
-        @diff_options = diff_options
+        @diff_options = {}
         @commits = {}
         @errors = []
       end

@@ -37,8 +37,9 @@ class Onceover
           status = "**This comparison is incomplete:** #{summary['compared']} of #{summary['expected']} catalogs " \
                    "were compared, and #{summary['changed'] || 0} of them changed."
         end
-        ["## Catalog changes\n\nFrom #{old} to #{new}", status, @results.left_out&.then { |text| escape(text) }]
-          .compact.join("\n\n")
+        # Without --from, there is only the error to report.
+        versions = "From #{old} to #{new}" if summary['old']['ref']
+        ['## Catalog changes', versions, status, @results.left_out&.then { |text| escape(text) }].compact.join("\n\n")
       end
 
       def problems
