@@ -1,5 +1,10 @@
 # onceover-catalog_diff
 
+[![License](https://img.shields.io/github/license/miharp/onceover-catalog_diff.svg)](https://github.com/miharp/onceover-catalog_diff/blob/main/LICENSE)
+[![Test](https://github.com/miharp/onceover-catalog_diff/actions/workflows/test.yml/badge.svg)](https://github.com/miharp/onceover-catalog_diff/actions/workflows/test.yml)
+[![Release](https://github.com/miharp/onceover-catalog_diff/actions/workflows/release.yml/badge.svg)](https://github.com/miharp/onceover-catalog_diff/actions/workflows/release.yml)
+[![RubyGem Version](https://img.shields.io/gem/v/onceover-catalog_diff.svg)](https://rubygems.org/gems/onceover-catalog_diff)
+
 See which resources a change to your control repo adds, removes or changes in each role, before you merge it.
 
 onceover-catalog_diff is an [onceover](https://github.com/voxpupuli/onceover) plugin. It compiles your onceover test matrix from two branches, tags or commits and compares the catalogs with [Catalog Diff](https://github.com/voxpupuli/puppet-catalog_diff).
