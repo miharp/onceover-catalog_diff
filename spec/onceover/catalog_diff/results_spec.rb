@@ -129,6 +129,35 @@ RSpec.describe Onceover::CatalogDiff::Results do
     end
   end
 
+  describe 'options that take something out of the comparison' do
+    let(:results) do
+      options = { 'exclude_classes' => true, 'exclude_defined_resources' => true,
+                  'exclude_resource_types' => 'Notify,Concat::Fragment', 'ignore_parameters' => 'alias', }
+      described_class.new(@dir, { 'old' => 'main', 'new' => 'HEAD' }, {}).tap(&:clear).tap do |results|
+        results.diff_options = options
+      end
+    end
+
+    it 'says what was left out' do
+      expect(results.left_out).to eq('Left out of the comparison: classes; resources of types with :: in the name; ' \
+                                     'resources of type Notify, Concat::Fragment; the parameters alias')
+    end
+
+    it 'says so in Markdown and keeps the options in the summary' do
+      report('a on n' => [])
+      results.write_reports
+      expect(markdown).to include("changed.**\n\nLeft out of the comparison: classes;")
+      expect(results.to_h['diff_options']).to include('exclude_classes' => true, 'ignore_parameters' => 'alias')
+    end
+  end
+
+  it 'says nothing about the comparison if nothing was left out' do
+    report('a on n' => [])
+    results.write_reports
+    expect([results.left_out, results.to_h['diff_options']]).to eq([nil, {}])
+    expect(markdown).not_to include('Left out')
+  end
+
   it 'keeps Markdown within the limit of GitHub and says what is missing' do
     report((1..400).to_h { |n| ["a on #{n}", (1..150).map { |i| "file[/a/long/path/to/a/file/#{i}]" }] })
     results.write_reports

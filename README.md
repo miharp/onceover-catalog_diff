@@ -51,8 +51,20 @@ bundle exec onceover run catalog_diff --from production --to my_branch
 | `--classes`, `--nodes`, `--tags` | Compile only part of the test matrix, like `onceover run spec` |
 | `--auto_vendored` | Add the modules that come with the agent package, such as `cron_core`, if your `Puppetfile` doesn't list them |
 | `--strict_variables` | Compile with `strict_variables` |
+| `--exclude_classes` | Leave classes out of the comparison |
+| `--exclude_defined_resources` | Leave out resources of types with `::` in the name, such as `Nginx::Resource::Server` |
+| `--exclude_resource_types TYPES` | Leave out resources of these types, separated by commas |
+| `--ignore_parameters NAMES` | Leave these parameters out of every resource, separated by commas |
 | `--output DIR` | Where to save the results. The default is `.onceover/catalog_diff` |
 | `--catalog_diff DIR` | Use a checkout of Catalog Diff instead of the one in the `Gemfile` |
+
+The four options that leave something out are those of Catalog Diff. Use them for differences that you expect in every run and don't want to review:
+
+```bash
+bundle exec onceover run catalog_diff --from production --exclude_resource_types notify,concat::fragment --ignore_parameters alias
+```
+
+The report says what was left out, so a reviewer can see that it doesn't show every change.
 
 The report is printed. The output directory has:
 
@@ -144,6 +156,7 @@ The merge request lists only failed tests. To see the changes, open **Full repor
   "old": { "ref": "production", "commit": "9a53c87..." },
   "new": { "ref": "my_branch", "commit": "d47b07c..." },
   "filters": {},
+  "diff_options": {},
   "expected": 11,
   "compared": 10,
   "changed": 8,
@@ -157,6 +170,7 @@ The merge request lists only failed tests. To see the changes, open **Full repor
 
 - `complete` is true if every expected catalog compiled without problems and was compared, or is new, and no file source is missing. It matches exit code 0.
 - `expected` counts the combinations of a class and a factset that onceover was going to compile. With `--classes`, `--nodes` or `--tags`, see `filters`, that is only part of your test matrix.
+- `diff_options` has the options of the run that leave something out of the comparison. It is empty if the report shows every change.
 - `changed` is null if nothing was compared.
 - `failures` also lists a catalog of the new version that has a file whose source is missing. Its `message` names the file and its sources.
 - `added` lists the catalogs of classes that only the new version has. They count as expected, but not as compared or as failures.

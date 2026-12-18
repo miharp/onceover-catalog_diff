@@ -19,15 +19,14 @@ class Onceover
       # directories, where these would silently point to the wrong place.
       UNSUPPORTED = %i[environmentpath puppetfile environment_conf facts_dir spec_dir facts_files nodeset_file tempdir
                        manifest onceover_yaml].freeze
+      # Options of Catalog Diff that take resources or parameters out of the comparison
+      DIFF_FLAGS = %i[exclude_classes exclude_defined_resources].freeze
+      DIFF_LISTS = %i[exclude_resource_types ignore_parameters].freeze
 
+      # Only finds the output directory. The options are checked in #run, so that a
+      # mistake in them also replaces the reports of an earlier run.
       def initialize(opts)
-        raise Error, '--from is required' unless opts[:from]
-
-        unsupported = UNSUPPORTED.select { |name| opts[name] }
-        raise Error, "not supported by catalog_diff: --#{unsupported.join(', --')}" if unsupported.any?
-
         @opts = opts
-        @module = find_module
         repo = Onceover::Controlrepo.new(opts.dup)
         @root = File.realpath(repo.root)
         @refs = { 'old' => opts[:from], 'new' => opts[:to] || 'HEAD' }
@@ -38,11 +37,12 @@ class Onceover
       # @return [Integer] the exit code
       def run
         @results.clear
+        check_options
         compile_and_compare
         summary = @results.to_h
         counts = ["#{summary['changed'] || 0} changed"]
         counts << "#{summary['added'].size} new" if summary['added'].any?
-        puts @results.notes,
+        puts @results.notes, Array(@results.left_out),
              "Compared #{summary['compared']} of #{summary['expected']} catalogs, #{counts.join(', ')}",
              "Reports: #{@results.path}"
         summary['complete'] ? 0 : 1
@@ -54,6 +54,16 @@ class Onceover
       end
 
       private
+
+      def check_options
+        raise Error, '--from is required' unless @opts[:from]
+
+        unsupported = UNSUPPORTED.select { |name| @opts[name] }
+        raise Error, "not supported by catalog_diff: --#{unsupported.join(', --')}" if unsupported.any?
+
+        @module = find_module
+        @results.diff_options = diff_options
+      end
 
       def compile_and_compare
         commits = @refs.transform_values { |ref| commit(ref) }
@@ -67,6 +77,20 @@ class Onceover
 
       def filters
         %i[classes nodes tags].filter_map { |name| [name.to_s, Array(@opts[name]).join(',')] if @opts[name] }.to_h
+      end
+
+      # @return [Hash{String => true, String}] the options to pass on to Catalog Diff
+      def diff_options
+        flags = DIFF_FLAGS.select { |name| @opts[name] }.to_h { |name| [name.to_s, true] }
+        lists = DIFF_LISTS.select { |name| @opts[name] }.to_h do |name|
+          values = @opts[name].split(',').map(&:strip).reject(&:empty?)
+          raise Error, "--#{name} needs at least one name" if values.empty?
+
+          # Catalog Diff only knows a type as the catalog has it, such as Concat::Fragment.
+          values.map! { |type| type.split('::').map(&:capitalize).join('::') } if name == :exclude_resource_types
+          [name.to_s, values.join(',')]
+        end
+        flags.merge(lists)
       end
 
       def find_module
@@ -139,6 +163,7 @@ class Onceover
           puts execute(
             env, 'puppet', 'catalog', 'diff', @results.path('old'), @results.path('new'),
             '--show_resource_diff', '--content_diff', '--output_report', @results.path('report.json'),
+            *diff_options.flat_map { |name, value| (value == true) ? ["--#{name}"] : ["--#{name}", value] },
             '--color', 'false', '--confdir', dir, '--vardir', dir
           )
         end

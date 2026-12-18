@@ -17,12 +17,13 @@ class Onceover
 
       # Problems that aren't about one catalog
       attr_reader :errors
-      attr_writer :commits
+      attr_writer :commits, :diff_options
 
       def initialize(directory, refs, filters)
         @directory = directory
         @refs = refs
         @filters = filters
+        @diff_options = {}
         @commits = {}
         @errors = []
       end
@@ -94,6 +95,19 @@ class Onceover
         end + errors
       end
 
+      # A report that hides changes must say so.
+      # @return [String, nil] what the exclude and ignore options take out of the comparison
+      def left_out
+        parts = []
+        parts << 'classes' if @diff_options['exclude_classes']
+        parts << 'resources of types with :: in the name' if @diff_options['exclude_defined_resources']
+        labels = { 'exclude_resource_types' => 'resources of type', 'ignore_parameters' => 'the parameters' }
+        labels.each do |name, label|
+          parts << "#{label} #{@diff_options[name].split(',').join(', ')}" if @diff_options[name]
+        end
+        "Left out of the comparison: #{parts.join('; ')}" if parts.any?
+      end
+
       def notes
         added.map { |name| "#{name} is new: #{@refs['old']} doesn't have its class" }
       end
@@ -108,6 +122,7 @@ class Onceover
           'complete' => failures.empty? && errors.empty?,
           **SIDES.to_h { |side| [side, { 'ref' => @refs[side], 'commit' => @commits[side] }] },
           'filters' => @filters,
+          'diff_options' => @diff_options,
           'expected' => expected.size,
           'compared' => report.fetch('total_nodes', 0),
           'changed' => report['with_changes'],
