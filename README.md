@@ -24,7 +24,7 @@ The [demo control repo](https://github.com/miharp/openvox-catalog-diff-demo) run
 You need a control repo that already works with `onceover run spec`. Add both gems to its `Gemfile`:
 
 ```ruby
-gem 'onceover-catalog_diff', git: 'https://github.com/miharp/onceover-catalog_diff', tag: 'v0.1.0'
+gem 'onceover-catalog_diff', git: 'https://github.com/miharp/onceover-catalog_diff', tag: 'v0.2.0'
 gem 'puppet-catalog_diff', '5.0.0', git: 'https://github.com/voxpupuli/puppet-catalog_diff', tag: 'v5.0.0', require: false
 ```
 

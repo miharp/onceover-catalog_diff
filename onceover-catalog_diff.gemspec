@@ -2,7 +2,7 @@
 
 Gem::Specification.new do |s|
   s.name                  = 'onceover-catalog_diff'
-  s.version               = '0.1.0'
+  s.version               = '0.2.0'
   s.licenses              = ['Apache-2.0']
   s.summary               = 'Show how catalogs differ between two versions of a control repo'
   s.description           = <<~DESC
