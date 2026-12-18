@@ -19,6 +19,8 @@ class Onceover
       attr_reader :errors
       # Whether a changed or new catalog is to fail the run
       attr_accessor :fail_on_changes
+      # The commit that the new version merges, if it is a merge commit
+      attr_accessor :merged
       attr_writer :commits, :diff_options
 
       def initialize(directory, refs, filters)

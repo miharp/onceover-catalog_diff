@@ -214,6 +214,26 @@ RSpec.describe Onceover::CatalogDiff::Results do
     expect(markdown).to match(/^\d+ more are left out because the report is too long/)
   end
 
+  it 'shows short diffs without a click' do
+    report('a on n' => ['file[1]'], 'b on n' => ['file[2]'])
+    results.write_reports
+    expect(markdown.scan(/<details.*?>/)).to eq(['<details open>', '<details open>'])
+  end
+
+  it 'folds the diffs if they are long together' do
+    report('a on n' => (1..60).map { |i| "file[#{i}]" }, 'b on n' => (1..60).map { |i| "file[#{i}]" })
+    results.write_reports
+    expect(markdown.scan(/<details.*?>/)).to eq(['<details>', '<details>'])
+  end
+
+  it 'names the commit that a merge commit merges' do
+    report('a on n' => [])
+    results.commits = { 'old' => 'a' * 40, 'new' => 'b' * 40 }
+    results.merged = 'c' * 40
+    results.write_reports
+    expect(markdown).to include('From `main` (aaaaaaa) to `HEAD` (bbbbbbb, which merges ccccccc)')
+  end
+
   it 'shortens one long diff' do
     report('a on n' => (1..500).map { |i| "file[#{i}]" })
     results.write_reports

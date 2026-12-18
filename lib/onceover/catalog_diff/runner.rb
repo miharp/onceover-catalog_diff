@@ -69,6 +69,7 @@ class Onceover
       def compile_and_compare
         commits = @refs.transform_values { |ref| commit(ref) }
         @results.commits = commits
+        @results.merged = merged(commits['new'])
         # One after the other, because both fetch modules into the same r10k cache.
         commits.each { |side, sha| compile(side, sha) }
 
@@ -106,6 +107,16 @@ class Onceover
         execute('git', '-C', @root, 'rev-parse', '--verify', '--quiet', "#{ref}^{commit}")
       rescue Error
         raise Error, "#{ref} is not a branch, tag or commit in #{@root}"
+      end
+
+      # For a pull request, a CI system often checks out a merge commit that it made
+      # itself. Nobody knows that commit, but people do know the one it merges.
+      # @return [String, nil] the commit that this one merges into its first parent
+      def merged(sha)
+        # From the commit itself: in a shallow checkout, git rev-list hides the parents of the last commit it has.
+        headers = execute('git', '-C', @root, 'cat-file', '-p', sha).split("\n\n", 2).first
+        parents = headers.scan(/^parent (\h+)$/).flatten
+        parents.last if parents.size == 2
       end
 
       def compile(side, sha)
