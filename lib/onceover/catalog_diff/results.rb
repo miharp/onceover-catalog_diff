@@ -64,18 +64,34 @@ class Onceover
         end
       end
 
-      # Catalog Diff skips a catalog that exists on one side only, so list those here.
       def failures
-        new = added
-        all_failures.reject { |failure| failure['side'] == 'old' && new.include?(failure['catalog']) }
+        compile_failures + missing_sources
+      end
+
+      # A file whose sources are in no module fails on the agent, although its catalog
+      # compiles. Only the new version counts, because that is the one to be deployed.
+      def missing_sources
+        names('new', 'missing').map do |name|
+          { 'catalog' => name, 'side' => 'new', 'message' => read(path('new', "#{name}.missing")).strip }
+        end
+      end
+
+      # Whether every expected catalog that isn't new was compiled from both versions
+      def every_catalog_compiled?
+        errors.empty? && compile_failures.empty?
       end
 
       def describe(failure)
-        "does not compile from #{@refs[failure['side']]}"
+        ref = @refs[failure['side']]
+        return "has a file source that is missing from #{ref}" if missing_sources.include?(failure)
+
+        "does not compile from #{ref}"
       end
 
       def problems
-        failures.map { |failure| "#{failure['catalog']} #{describe(failure)}:\n  #{failure['message']}" } + errors
+        failures.map do |failure|
+          "#{failure['catalog']} #{describe(failure)}:\n  #{failure['message'].gsub("\n", "\n  ")}"
+        end + errors
       end
 
       def notes
@@ -117,6 +133,12 @@ class Onceover
       end
 
       private
+
+      # Catalog Diff skips a catalog that exists on one side only, so list those here.
+      def compile_failures
+        new = added
+        all_failures.reject { |failure| failure['side'] == 'old' && new.include?(failure['catalog']) }
+      end
 
       def all_failures
         SIDES.flat_map do |side|

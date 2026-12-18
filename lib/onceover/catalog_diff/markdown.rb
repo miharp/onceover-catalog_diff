@@ -33,7 +33,7 @@ class Onceover
           "`#{summary[side]['ref']}` (#{summary[side]['commit'].to_s[0, 7]})".sub(' ()', '')
         end
         status = "**#{summary['changed'] || 0} of #{summary['compared']} compared catalogs changed.**"
-        unless summary['complete']
+        unless @results.every_catalog_compiled?
           status = "**This comparison is incomplete:** #{summary['compared']} of #{summary['expected']} catalogs " \
                    "were compared, and #{summary['changed'] || 0} of them changed."
         end

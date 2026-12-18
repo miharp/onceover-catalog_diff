@@ -88,6 +88,47 @@ RSpec.describe Onceover::CatalogDiff::Results do
     expect([results.added, results.failures.size]).to eq([[], 2])
   end
 
+  describe 'a file source that is missing' do
+    let(:files) { "File[/x]: puppet:///modules/m/x\nFile[/y]: puppet:///modules/m/y" }
+
+    def missing_source(side)
+      report('a on n' => [])
+      File.write(results.path(side, 'a on n.missing'), "#{files}\n")
+      results.write_reports
+    end
+
+    it 'is a failure of the new version' do
+      missing_source('new')
+      expect(results.failures).to eq([{ 'catalog' => 'a on n', 'side' => 'new', 'message' => files }])
+      expect(results.to_h).to include('complete' => false, 'compared' => 1)
+    end
+
+    it 'is no failure of the old version' do
+      missing_source('old')
+      expect(results.to_h).to include('complete' => true, 'failures' => [])
+    end
+
+    it 'is listed with every file indented' do
+      missing_source('new')
+      expect(results.problems).to eq(["a on n has a file source that is missing from HEAD:\n  " \
+                                      "#{files.sub("\n", "\n  ")}"])
+    end
+
+    it 'does not make the comparison incomplete in Markdown' do
+      missing_source('new')
+      expect(markdown).to include('compared catalogs changed.**',
+                                  '**a on n** has a file source that is missing from HEAD:')
+      expect(markdown).not_to include('incomplete')
+    end
+
+    it 'fails the JUnit test' do
+      missing_source('new')
+      failure = junit.elements["testcase[@name='a on n']/failure"]
+      expect(failure.attributes['message']).to eq('has a file source that is missing from HEAD')
+      expect(failure.text).to include('File[/y]: puppet:///modules/m/y')
+    end
+  end
+
   it 'keeps Markdown within the limit of GitHub and says what is missing' do
     report((1..400).to_h { |n| ["a on #{n}", (1..150).map { |i| "file[/a/long/path/to/a/file/#{i}]" }] })
     results.write_reports

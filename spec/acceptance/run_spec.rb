@@ -27,6 +27,7 @@ RSpec.describe 'onceover run catalog_diff' do
         - role::only_new
         - role::only_old
         - role::cycle
+        - role::no_source
       nodes:
         - web01
       node_groups: {}
@@ -55,6 +56,12 @@ RSpec.describe 'onceover run catalog_diff' do
     write('site-modules/role/files/motd', "old text\n")
     write('site-modules/role/manifests/only_old.pp', "class role::only_old {\n  notify { 'x': }\n}\n")
     write('site-modules/role/manifests/cycle.pp', "class role::cycle {\n  notify { ['a', 'b']: }\n}\n")
+    write('site-modules/role/manifests/no_source.pp', <<~PUPPET)
+      class role::no_source {
+        file { '/etc/app.conf': source => 'puppet:///modules/role/app.conf' }
+      }
+    PUPPET
+    write('site-modules/role/files/app.conf', "setting\n")
     git('init', '-q', '-b', 'production')
     commit('old')
 
@@ -66,6 +73,7 @@ RSpec.describe 'onceover run catalog_diff' do
     edit('site-modules/role/manifests/cycle.pp') do |text|
       text.sub(/^}/, "  Notify['a'] -> Notify['b'] -> Notify['a'] }")
     end
+    FileUtils.rm(File.join(@repo, 'site-modules/role/files/app.conf'))
     edit('manifests/site.pp') { |text| text.sub('old node', 'new node') }
     commit('new')
     git('switch', '-q', 'production')
@@ -197,25 +205,31 @@ RSpec.describe 'onceover run catalog_diff' do
     it 'does not treat a role that the new version adds as a failure' do
       expect(@output).to include("role::only_new on web01 is new: production doesn't have its class")
       expect(@output).not_to include('role::only_new on web01 does not compile')
-      expect(@output).to include('Compared 3 of 5 catalogs, 3 changed, 1 new')
+      expect(@output).to include('Compared 4 of 6 catalogs, 4 changed, 1 new')
     end
 
     it 'names a role that compiles but has a dependency cycle' do
       expect(@output).to match(/role::cycle on web01 does not compile from change:\n.*dependency cycle/)
     end
 
+    it 'names a file whose source the new version no longer has' do
+      expect(@output).to include("role::no_source on web01 has a file source that is missing from change:\n  " \
+                                 'File[/etc/app.conf]: puppet:///modules/role/app.conf')
+    end
+
     it 'summarizes the failures' do
-      expect(summary).to include('complete' => false, 'expected' => 5, 'compared' => 3, 'errors' => [],
+      expect(summary).to include('complete' => false, 'expected' => 6, 'compared' => 4, 'errors' => [],
                                  'added' => ['role::only_new on web01'])
       expect(summary['failures']).to contain_exactly(
         { 'catalog' => 'role::only_old on web01', 'side' => 'new', 'message' => /broken on purpose/ },
         { 'catalog' => 'role::cycle on web01', 'side' => 'new', 'message' => /dependency cycle/ },
+        { 'catalog' => 'role::no_source on web01', 'side' => 'new', 'message' => /\AFile\[.*app\.conf\z/ },
       )
     end
 
     it 'lists the failures in the Markdown report, without temporary paths' do
       markdown = File.read(saved('summary.md'))
-      expect(markdown).to include('**This comparison is incomplete:** 3 of 5 catalogs were compared')
+      expect(markdown).to include('**This comparison is incomplete:** 4 of 6 catalogs were compared')
       expect(markdown).to match(/\*\*role::only_old on web01\*\* does not compile from change:.*broken on purpose/m)
       expect(markdown).to include('(file: site-modules/role/manifests/only_old.pp, line: 2')
       expect(markdown).to include("### New catalogs\n\n`production` doesn't have these classes",
@@ -223,7 +237,7 @@ RSpec.describe 'onceover run catalog_diff' do
     end
 
     it 'lists the failures in the JUnit report' do
-      expect(%w[tests failures errors].map { |name| junit.attributes[name] }).to eq(%w[5 2 0])
+      expect(%w[tests failures errors].map { |name| junit.attributes[name] }).to eq(%w[6 3 0])
       expect(junit.elements["testcase[@name='role::only_old on web01']/failure"].text).to include('broken on purpose')
       expect(junit.elements["testcase[@name='role::only_new on web01 (new)']/failure"]).to be_nil
     end
@@ -253,7 +267,7 @@ RSpec.describe 'onceover run catalog_diff' do
     it 'reports the rest as not compiled, also if it is missing from both versions' do
       catalog_diff('--from', 'change', '--to', 'change', env: { 'CI_SPEC_OPTIONS' => '--fail-fast --order defined' })
       missing = summary['failures'].select { |failure| failure['message'].start_with?('not compiled') }
-      expect(summary).to include('complete' => false, 'expected' => 5)
+      expect(summary).to include('complete' => false, 'expected' => 6)
       expect(missing.map { |failure| failure['side'] }.uniq).to eq(%w[old new])
     end
   end

@@ -7,18 +7,35 @@ class Onceover
   module CatalogDiff
     # Turns a compiled catalog into data that Catalog Diff can read from a file.
     class CatalogData
+      # A file in a module, as the server offers it
+      MODULE_URL = %r{\Apuppet://[^/]*/modules/([^/]+)/(.+)\z}
+
       # @param catalog [Puppet::Resource::Catalog]
       # @param module_path [Array<String>] where to look for files served from modules
       def initialize(catalog, module_path)
         @catalog = catalog
         @module_path = module_path
+        @missing = []
       end
 
       def to_h
+        @to_h ||= build
+      end
+
+      # The catalog compiles with such a file, but the agent fails on it.
+      # @return [Array<String>] the files with sources that are all in modules, of which none exists
+      def missing
+        to_h
+        @missing
+      end
+
+      private
+
+      def build
         hash = Puppet.override(rich_data: true) { JSON.parse(JSON.generate(@catalog.to_data_hash)) }
         hash['resources'].each do |resource|
           parameters = resource['parameters'] || {}
-          add_file_content(parameters) if resource['type'] == 'File'
+          add_file_content(resource, parameters) if resource['type'] == 'File'
           # Catalog Diff hides Sensitive values itself, but only in catalogs from a server.
           (resource.delete('sensitive_parameters') || []).each do |name|
             parameters[name] = "Sensitive [hash #{digest(parameters[name])}]" if parameters.key?(name)
@@ -27,8 +44,6 @@ class Onceover
         end
         hash
       end
-
-      private
 
       def redact(value)
         case value
@@ -49,20 +64,30 @@ class Onceover
 
       # A catalog only has the URL of a file served from a module, so an edit to that
       # file changes nothing in it. The modules are available here, so add the content.
-      def add_file_content(parameters)
+      def add_file_content(resource, parameters)
         return if parameters.key?('content')
 
+        sources = Array(parameters['source'])
         # Puppet uses the first source that exists.
-        file = Array(parameters['source']).filter_map { |source| module_file(source) }.first
-        return unless file
+        file = sources.filter_map { |source| module_file(source) }.first
+        return check_sources(resource, sources) unless file
         # Without recurse, the agent creates the directory and none of its files.
         return if File.directory?(file) && [nil, false, 'false'].include?(parameters['recurse'])
 
         parameters['content'] = content_of(file)
       end
 
+      # Other sources, such as a URL or a path on the node, can't be checked here.
+      # An exported resource is not applied to this node.
+      def check_sources(resource, sources)
+        return if sources.empty? || resource['exported']
+        return unless sources.all? { |source| source.to_s.match?(MODULE_URL) }
+
+        @missing << "#{resource['type']}[#{resource['title']}]: #{sources.join(', ')}"
+      end
+
       def module_file(source)
-        name, path = source.to_s.match(%r{\Apuppet://[^/]*/modules/([^/]+)/(.+)\z})&.captures
+        name, path = source.to_s.match(MODULE_URL)&.captures
         return unless name
 
         # Puppet uses the first module with that name, even if the file isn't in it.

@@ -24,13 +24,22 @@ RSpec.describe Onceover::CatalogDiff::CatalogData do
     File.binwrite(file, content)
   end
 
-  def parameters(type, values, sensitive: [])
+  def data(type, values, sensitive: [], exported: false)
     catalog = Puppet::Resource::Catalog.new('node.example.com')
     resource = Puppet::Resource.new(type, '/x', parameters: values)
     resource.sensitive_parameters = sensitive
+    resource.exported = exported
     catalog.add_resource(resource)
     module_path = %w[site modules].map { |name| File.join(@dir, name) }
-    described_class.new(catalog, module_path).to_h['resources'].first['parameters']
+    described_class.new(catalog, module_path)
+  end
+
+  def parameters(...)
+    data(...).to_h['resources'].first['parameters']
+  end
+
+  def missing(values, **)
+    data('File', values, **).missing
   end
 
   describe 'files served from a module' do
@@ -72,6 +81,48 @@ RSpec.describe Onceover::CatalogDiff::CatalogData do
 
     it 'leaves other sources alone' do
       expect(parameters('File', { source: 'https://example.com/x' })).to eq('source' => 'https://example.com/x')
+    end
+  end
+
+  describe 'files with a source that does not exist' do
+    it 'lists the file and its source' do
+      write('modules/web/files/motd', '')
+      expect(missing({ source: 'puppet:///modules/web/nope' })).to eq(['File[/x]: puppet:///modules/web/nope'])
+    end
+
+    it 'lists a file from a module that does not exist' do
+      expect(missing({ source: 'puppet:///modules/nope/motd' })).to eq(['File[/x]: puppet:///modules/nope/motd'])
+    end
+
+    it 'lists a file that is to be removed, because the agent fails on that as well' do
+      expect(missing({ ensure: 'absent', source: 'puppet:///modules/web/nope' })).not_to be_empty
+    end
+
+    it 'lists all sources if none of them exists' do
+      sources = %w[a b].map { |name| "puppet:///modules/web/#{name}" }
+      expect(missing({ source: sources })).to eq(["File[/x]: #{sources.join(', ')}"])
+    end
+
+    it 'accepts a file with one source that exists' do
+      write('modules/web/files/b', '')
+      expect(missing({ source: %w[a b].map { |name| "puppet:///modules/web/#{name}" } })).to be_empty
+    end
+
+    it 'accepts a directory that is not copied recursively' do
+      write('modules/web/files/conf.d/a', '')
+      expect(missing({ source: 'puppet:///modules/web/conf.d' })).to be_empty
+    end
+
+    it 'does not judge a file with a source outside the modules' do
+      expect(missing({ source: ['puppet:///modules/web/nope', 'https://example.com/x'] })).to be_empty
+    end
+
+    it 'does not judge a file with content or without a source' do
+      expect([missing({ content: 'x' }), missing({ ensure: 'file' })]).to eq([[], []])
+    end
+
+    it 'does not judge an exported file' do
+      expect(missing({ source: 'puppet:///modules/web/nope' }, exported: true)).to be_empty
     end
   end
 
