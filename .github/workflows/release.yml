@@ -1,0 +1,58 @@
+---
+name: Release
+
+# Publishes the gem to rubygems.org with trusted publishing, so no API key is
+# stored. A pushed tag publishes itself. Run it by hand to publish a tag that
+# exists already.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to publish, such as v0.2.0
+        required: true
+
+permissions: {}
+
+jobs:
+  rubygems:
+    name: Publish the gem to rubygems.org
+    # Not from forks
+    if: github.repository == 'miharp/onceover-catalog_diff'
+    runs-on: ubuntu-latest
+    environment: release # the trusted publisher on rubygems.org names it
+    permissions:
+      contents: read
+      id-token: write # rubygems.org checks this token instead of an API key
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+
+      - name: Check that the tag is the version of the gem
+        run: |
+          version="$(ruby -e 'puts Gem::Specification.load("onceover-catalog_diff.gemspec").version')"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::The tag is $TAG, but the gemspec says $version"
+            exit 1
+          fi
+
+      - name: Build the gem
+        run: gem build onceover-catalog_diff.gemspec
+
+      # RUBYGEMS_OWNER_ID is only needed for the first release of the gem, which
+      # goes through a pending trusted publisher. Without it, nothing is sent.
+      - uses: rubygems/configure-rubygems-credentials@v2.2.0
+        with:
+          owner: ${{ vars.RUBYGEMS_OWNER_ID }}
+
+      - name: Publish the gem
+        run: gem push onceover-catalog_diff-*.gem
