@@ -24,11 +24,11 @@ The [demo control repo](https://github.com/miharp/openvox-catalog-diff-demo) run
 You need a control repo that already works with `onceover run spec`. Add both gems to its `Gemfile`:
 
 ```ruby
-gem 'onceover-catalog_diff', git: 'https://github.com/miharp/onceover-catalog_diff', tag: 'v0.2.0'
+gem 'onceover-catalog_diff', '~> 0.2'
 gem 'puppet-catalog_diff', '5.0.0', git: 'https://github.com/voxpupuli/puppet-catalog_diff', tag: 'v5.0.0', require: false
 ```
 
-Catalog Diff is a Puppet module, not a published gem. Bundler can still load it from Git, as long as you give the version.
+The plugin comes from [rubygems.org](https://rubygems.org/gems/onceover-catalog_diff). Catalog Diff is a Puppet module, not a published gem. Bundler can still load it from Git, as long as you give the version.
 
 Then compare two versions:
 
@@ -251,3 +251,11 @@ bundle exec rake spec rubocop
 ```
 
 Set `OPENVOX_GEM_VERSION=9.0` before `bundle install` to test with OpenVox 9.
+
+### Release
+
+1. Set the version in `onceover-catalog_diff.gemspec` in a pull request and merge it.
+2. Create a signed tag `vX.Y.Z` on the merge commit and push it. The `Release` workflow publishes the gem to rubygems.org. It uses a trusted publisher, so there is no API key, and it stops if the tag isn't the version in the gemspec.
+3. Write the release notes on GitHub.
+
+To publish a tag that exists already, start the `Release` workflow by hand and give it the tag.
