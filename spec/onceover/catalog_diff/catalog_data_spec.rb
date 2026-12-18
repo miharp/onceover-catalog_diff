@@ -79,6 +79,12 @@ RSpec.describe Onceover::CatalogDiff::CatalogData do
       expect(parameters('File', { source: 'puppet:///modules/web/conf.d' })).not_to have_key('content')
     end
 
+    it 'ignores a query string, as Puppet does' do
+      write('modules/web/files/motd', "hello\n")
+      expect(parameters('File', { source: 'puppet:///modules/web/motd?environment=production' }))
+        .to include('content' => "hello\n")
+    end
+
     it 'leaves other sources alone' do
       expect(parameters('File', { source: 'https://example.com/x' })).to eq('source' => 'https://example.com/x')
     end
@@ -111,6 +117,23 @@ RSpec.describe Onceover::CatalogDiff::CatalogData do
     it 'accepts a directory that is not copied recursively' do
       write('modules/web/files/conf.d/a', '')
       expect(missing({ source: 'puppet:///modules/web/conf.d' })).to be_empty
+    end
+
+    it 'lists a source with a query string by its path' do
+      write('modules/web/files/motd', '')
+      sources = %w[motd nope].map { |name| "puppet:///modules/web/#{name}?environment=production" }
+      expect([missing({ source: sources[0] }), missing({ source: sources[1] })])
+        .to eq([[], ["File[/x]: #{sources[1]}"]])
+    end
+
+    it 'shows a Sensitive source as the same hash as the catalog' do
+      file = data('File', { source: 'puppet:///modules/web/secret-path' }, sensitive: [:source])
+      expect(file.missing).to eq(["File[/x]: #{file.to_h['resources'].first['parameters']['source']}"])
+      expect(file.missing.first).to match(%r{\AFile\[/x\]: Sensitive \[hash \h{64}\]\z})
+    end
+
+    it 'does not judge a file on a server with a name' do
+      expect(missing({ source: 'puppet://files.example.com/modules/web/nope' })).to be_empty
     end
 
     it 'does not judge a file with a source outside the modules' do

@@ -7,8 +7,9 @@ class Onceover
   module CatalogDiff
     # Turns a compiled catalog into data that Catalog Diff can read from a file.
     class CatalogData
-      # A file in a module, as the server offers it
-      MODULE_URL = %r{\Apuppet://[^/]*/modules/([^/]+)/(.+)\z}
+      # A file in a module, as a server offers it: the server, the module and the path.
+      # Puppet ignores a query string.
+      MODULE_URL = %r{\Apuppet://([^/]*)/modules/([^/]+)/([^?]+)}
 
       # @param catalog [Puppet::Resource::Catalog]
       # @param module_path [Array<String>] where to look for files served from modules
@@ -77,17 +78,20 @@ class Onceover
         parameters['content'] = content_of(file)
       end
 
-      # Other sources, such as a URL or a path on the node, can't be checked here.
+      # Other sources can't be checked here, such as a web address, a path on the node
+      # or a file on a server with a name, which may not be the one that gets this code.
       # An exported resource is not applied to this node.
       def check_sources(resource, sources)
         return if sources.empty? || resource['exported']
-        return unless sources.all? { |source| source.to_s.match?(MODULE_URL) }
+        return unless sources.all? { |source| source.to_s.match(MODULE_URL)&.captures&.first == '' }
 
-        @missing << "#{resource['type']}[#{resource['title']}]: #{sources.join(', ')}"
+        sensitive = resource['sensitive_parameters'].to_a.include?('source')
+        shown = sensitive ? "Sensitive [hash #{digest(resource['parameters']['source'])}]" : sources.join(', ')
+        @missing << "#{resource['type']}[#{resource['title']}]: #{shown}"
       end
 
       def module_file(source)
-        name, path = source.to_s.match(MODULE_URL)&.captures
+        _server, name, path = source.to_s.match(MODULE_URL)&.captures
         return unless name
 
         # Puppet uses the first module with that name, even if the file isn't in it.
